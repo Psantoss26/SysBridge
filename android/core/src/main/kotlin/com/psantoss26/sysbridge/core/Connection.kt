@@ -74,6 +74,24 @@ class LineConnection private constructor(private val socket: SSLSocket, val host
         }
     }
 
+    /**
+     * Bytes en crudo (conexión de datos de un archivo). Van por el mismo flujo que las líneas, sin
+     * vaciarlo: [flush] tras el último bloque.
+     */
+    fun writeBytes(buf: ByteArray, off: Int, len: Int) {
+        synchronized(writeLock) { output.write(buf, off, len) }
+    }
+
+    fun flush() {
+        synchronized(writeLock) { output.flush() }
+    }
+
+    /**
+     * Lee hasta [len] bytes en crudo del mismo búfer que las líneas (los bytes de un archivo llegan
+     * justo detrás de una). Devuelve cuántos leyó, o -1 si el PC cerró.
+     */
+    fun readBytes(buf: ByteArray, off: Int, len: Int): Int = input.read(buf, off, len)
+
     /** Tiempo máximo sin recibir nada antes de dar la conexión por muerta. */
     fun setReadTimeout(ms: Int) {
         socket.soTimeout = ms

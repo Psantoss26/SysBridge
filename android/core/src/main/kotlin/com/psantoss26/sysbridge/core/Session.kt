@@ -39,16 +39,23 @@ class Session internal constructor(
     /** Lo que sabe hacer el PC. Vacío si es un daemon anterior a las capacidades. */
     val capabilities: Set<String> = welcome.arr("capabilities").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
 
-    /** Permisos de este móvil en el PC (`power`, `media`, `share`, `find`); lo que no venga, permitido. */
+    /** Permisos de este móvil en el PC (`power`, `media`, `share`, `find`, `files`); lo que no venga, permitido. */
     val permissions: Map<String, Boolean> = parsePermissions(welcome.obj("permissions"))
 
     private val pending = ConcurrentHashMap<String, CompletableDeferred<CommandResult>>()
+
+    /** Ofertas de archivo del móvil que esperan `file_accept` o `file_reject`, por id. */
+    private val offers = ConcurrentHashMap<String, CompletableDeferred<OfferReply>>()
 
     suspend fun send(msg: JsonObject) = withContext(Dispatchers.IO) { conn.send(msg) }
 
     /**
      * Lee mensajes hasta que se corte la conexión (lanza la excepción) o se cancele la corrutina
      * (cierra el socket). Responde a los `command_result` y manda `ping` cada 20 s.
+     *
+     * Un `file_accept`/`file_reject` con oferta pendiente contesta a [offerFile]; sin ella (ya
+     * resuelta o desconocida) va a [onMessage]: el PC puede retirar con `file_reject` una oferta que
+     * ya aceptó, si se acaba antes de abrir la conexión de datos, y la app debe cancelar la subida.
      */
     suspend fun run(onMessage: suspend (JsonObject) -> Unit) {
         try {
@@ -76,6 +83,11 @@ class Session internal constructor(
                         "command_result" -> pending.remove(msg.str("id"))?.complete(
                             CommandResult(msg.bool("ok") == true, msg.str("error"), msg.obj("data"))
                         )
+                        "file_accept", "file_reject" -> {
+                            val offer = msg.str("id")?.let { offers.remove(it) }
+                            if (offer == null) onMessage(msg)
+                            else offer.complete(offerReply(msg))
+                        }
                         else -> onMessage(msg)
                     }
                 }
@@ -84,8 +96,44 @@ class Session internal constructor(
             conn.close()
             pending.values.forEach { it.complete(CommandResult(false, "disconnected", null)) }
             pending.clear()
+            offers.values.forEach { it.complete(OfferReply(null, "disconnected")) }
+            offers.clear()
         }
     }
+
+    private fun offerReply(msg: JsonObject): OfferReply {
+        if (msg.type == "file_reject") return OfferReply(null, msg.str("error") ?: "cancelled")
+        val token = msg.str("token") ?: return OfferReply(null, "protocol")
+        return OfferReply(token, null)
+    }
+
+    /**
+     * Ofrece un archivo al PC y espera su respuesta. Con `token`, subirlo con [FileTransfer.upload]
+     * antes de 60 s; si no, `error` (`forbidden`, `busy`, `no_session`, `no_space`…, o `timeout` y
+     * `disconnected` locales). Necesita que [run] esté leyendo. [id]: `[A-Za-z0-9_-]{1,64}`.
+     */
+    suspend fun offerFile(id: String, name: String, size: Long, mime: String?, timeoutMs: Long = 30_000): OfferReply {
+        val reply = CompletableDeferred<OfferReply>()
+        offers[id] = reply
+        return try {
+            send(buildJsonObject {
+                put("type", "file_offer"); put("id", id); put("name", name); put("size", size)
+                mime?.let { put("mime", it) }
+            })
+            withTimeout(timeoutMs) { reply.await() }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            OfferReply(null, "timeout")
+        } catch (e: java.io.IOException) {
+            OfferReply(null, "disconnected")
+        } finally {
+            offers.remove(id, reply)
+        }
+    }
+
+    /** Rechaza un `file_offer` del PC (`no_space`, `cancelled`…: `[a-z_]{1,32}`). */
+    suspend fun rejectFile(id: String, error: String) = send(buildJsonObject {
+        put("type", "file_reject"); put("id", id); put("error", error)
+    })
 
     /**
      * Orden al PC (`lock`, `notify`, `media`…). Necesita que [run] esté leyendo. Reenviar con el
@@ -148,7 +196,7 @@ class Session internal constructor(
 }
 
 /** Permisos que el PC puede retirar a cada móvil, y la orden de cada uno. */
-val PERMISSIONS = listOf("power", "media", "share", "find")
+val PERMISSIONS = listOf("power", "media", "share", "find", "files")
 
 fun permissionFor(action: String): String? = when (action) {
     "lock", "suspend" -> "power"

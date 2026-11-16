@@ -7,6 +7,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -26,10 +27,13 @@ import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
+import kotlin.random.Random
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
@@ -238,6 +242,141 @@ class SysBridgeIntegrationTest {
         assertTrue(session.command("media", buildJsonObject { put("key", "next") }).ok)
         next.join()
         session.close()
+    }
+
+    /** Lanza un proceso del repo con stdout legible por líneas; se mata al acabar la prueba. */
+    private fun python(vararg args: String, env: Map<String, String> = emptyMap()): Process {
+        val repo = Path.of(System.getProperty("sysbridge.repo") ?: "../..")
+        val pb = ProcessBuilder(listOf("python3", repo.resolve(args[0]).toString()) + args.drop(1))
+            .redirectError(tmp.resolve("${args[0].substringAfterLast('/')}-${children.size}.log").toFile())
+        pb.environment().putAll(env)
+        return pb.start().also { children += it }
+    }
+
+    private val children = mutableListOf<Process>()
+
+    @AfterTest
+    fun stopChildren() {
+        children.forEach { it.destroy(); it.waitFor() }
+    }
+
+    @Test
+    fun transfersFilesBothWays() = runBlocking {
+        val info = PairInfo.parse(pairUri())
+        val session = withTimeout(10_000) {
+            SysBridge.pair(info, device, SoftSigner(), null, "test", hosts = listOf("127.0.0.1"), capabilities = listOf("files"))
+        }
+        assertTrue("files" in session.capabilities, "${session.capabilities}")
+        assertEquals(true, session.permissions["files"])
+        agent.wait("paired")
+
+        val downloads = tmp.resolve("descargas")
+        val ext = python("tools/fake_extension.py", "--runtime-dir", runtime.toString(), "--dir", downloads.toString())
+        val extOut = ext.inputStream.bufferedReader()
+        assertEquals("listo", withContext(Dispatchers.IO) { extOut.readLine() })
+        // Tras cada file_done, la extensión ya ha renombrado (o borrado) el .part.
+        suspend fun extDone(): JsonObject = withTimeout(10_000) {
+            withContext(Dispatchers.IO) { Json.parseToJsonElement(extOut.readLine()!!).jsonObject }
+        }
+
+        val inbox = Channel<JsonObject>(Channel.UNLIMITED)
+        scope.launch { runCatching { session.run { inbox.send(it) } } }
+
+        // Subida: móvil → PC.
+        val up = Random(1).nextBytes(300_000)
+        val offer = session.offerFile("p1", "p.bin", up.size.toLong(), "application/octet-stream")
+        val token = assertNotNull(offer.token, "error: ${offer.error}")
+        val upProgress = mutableListOf<Long>()
+        val upResult = withContext(Dispatchers.IO) {
+            FileTransfer.upload(session.server, session.host, "p1", token, up.size.toLong(), up.inputStream()) { upProgress += it }
+        }
+        assertTrue(upResult.ok, "error: ${upResult.error}")
+        assertEquals(up.size.toLong(), upProgress.last())
+        assertEquals(true, extDone().bool("ok"))
+        assertContentEquals(up, Files.readAllBytes(downloads.resolve("p.bin")))
+
+        // Subida de un archivo vacío: no se queda esperando bytes.
+        val empty = session.offerFile("p2", "vacio.txt", 0, null)
+        val emptyResult = withContext(Dispatchers.IO) {
+            FileTransfer.upload(session.server, session.host, "p2", assertNotNull(empty.token, "error: ${empty.error}"), 0,
+                ByteArray(0).inputStream()) {}
+        }
+        assertTrue(emptyResult.ok, "error: ${emptyResult.error}")
+        assertEquals(true, extDone().bool("ok"))
+        assertEquals(0L, Files.size(downloads.resolve("vacio.txt")))
+
+        // Bajada: PC → móvil, con la CLI.
+        suspend fun download(name: String, data: ByteArray) {
+            val src = tmp.resolve(name)
+            Files.write(src, data)
+            val cli = python("cli/sysbridge", "enviar-archivo", src.toString(), env = mapOf("SYSBRIDGE_RUNTIME_DIR" to runtime.toString()))
+            val fo = withTimeout(10_000) { inbox.receiveType("file_offer") }
+            assertEquals(name, fo.str("name"))
+            assertEquals(data.size.toLong(), fo.long("size"))
+            val out = java.io.ByteArrayOutputStream()
+            val r = withContext(Dispatchers.IO) {
+                FileTransfer.download(session.server, session.host, fo.str("id")!!, fo.str("token")!!, data.size.toLong(), out) {}
+            }
+            assertTrue(r.ok, "error: ${r.error}")
+            assertContentEquals(data, out.toByteArray())
+            assertTrue(withContext(Dispatchers.IO) { cli.waitFor(20, TimeUnit.SECONDS) }, "la CLI no acabó")
+            assertEquals(0, cli.exitValue())
+        }
+        download("q.bin", Random(2).nextBytes(300_000))
+        download("vacio.bin", ByteArray(0))
+
+        // R13: el PC acepta y luego retira el permiso antes de la conexión de datos. Ese file_reject
+        // ya no tiene oferta pendiente y le llega a la app por onMessage.
+        val late = session.offerFile("p3", "tarde.bin", 10, null)
+        assertNotNull(late.token, "error: ${late.error}")
+        agent.send(buildJsonObject {
+            put("type", "set_permission"); put("device_id", device.id); put("permission", "files"); put("allowed", false)
+        })
+        val reject = withTimeout(5_000) { inbox.receiveType("file_reject") }
+        assertEquals("p3", reject.str("id"))
+        assertEquals("forbidden", reject.str("error"))
+
+        // Sin permiso, la oferta se rechaza en la sesión.
+        val denied = session.offerFile("p4", "no.bin", 1, null)
+        assertEquals(OfferReply(null, "forbidden"), denied)
+        session.close()
+    }
+
+    @Test
+    fun fileTransfersWithBadToken() = runBlocking {
+        val info = PairInfo.parse(pairUri())
+        val session = withTimeout(10_000) {
+            SysBridge.pair(info, device, SoftSigner(), null, "test", hosts = listOf("127.0.0.1"), capabilities = listOf("files"))
+        }
+        val bad = "x".repeat(43)
+        // El PC contesta `error bad_token` y cierra: la subida lo devuelve aunque no haya acabado de mandar.
+        val up = withContext(Dispatchers.IO) {
+            FileTransfer.upload(session.server, session.host, "p1", bad, 3_000_000, ByteArray(3_000_000).inputStream()) {}
+        }
+        assertEquals(CommandResult(false, "bad_token", null), up)
+        // En la bajada, la línea de error llega donde se esperaban bytes.
+        for (size in listOf(300_000L, 0L)) {
+            val e = assertFailsWith<SysBridgeException> {
+                withContext(Dispatchers.IO) {
+                    FileTransfer.download(session.server, session.host, "0123456789abcdef", bad, size, java.io.ByteArrayOutputStream()) {}
+                }
+            }
+            assertEquals("bad_token", e.code, "size $size")
+        }
+        session.close()
+    }
+
+    @Test
+    fun offerFileWithoutSessionIsDisconnected() = runBlocking {
+        val info = PairInfo.parse(pairUri())
+        val session = withTimeout(10_000) {
+            SysBridge.pair(info, device, SoftSigner(), null, "test", hosts = listOf("127.0.0.1"), capabilities = listOf("files"))
+        }
+        val reader = scope.launch { runCatching { session.run { } } }
+        // La extensión de la prueba no contesta al file_incoming: el PC espera y la sesión se corta antes.
+        scope.launch { kotlinx.coroutines.delay(300); session.close() }
+        assertEquals(OfferReply(null, "disconnected"), session.offerFile("x1", "a.bin", 1, null, timeoutMs = 10_000))
+        reader.join()
     }
 
     @Test
