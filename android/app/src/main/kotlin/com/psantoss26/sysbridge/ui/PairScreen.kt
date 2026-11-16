@@ -69,7 +69,7 @@ fun PairScreen(incoming: String?, onLinkUsed: () -> Unit) {
         }
     }
 
-    // Un sysbridge que llega de otra app se confirma: el QR del propio PC no hace falta confirmarlo.
+    // Un enlace que llega de otra app se confirma: el QR del propio PC no hace falta confirmarlo.
     if (incoming != null) {
         val info = remember(incoming) { runCatching { PairInfo.parse(incoming) }.getOrNull() }
         AlertDialog(
@@ -77,7 +77,7 @@ fun PairScreen(incoming: String?, onLinkUsed: () -> Unit) {
             title = { Text("¿Emparejar con este PC?") },
             text = {
                 Text(info?.let { "${it.server.name}${if (it.server.user.isNotEmpty()) " (usuario ${it.server.user})" else ""}" }
-                    ?: "El sysbridge no es válido")
+                    ?: "El enlace no es válido")
             },
             confirmButton = {
                 TextButton(enabled = info != null, onClick = { onLinkUsed(); pair(incoming) }) { Text("Emparejar") }
@@ -122,7 +122,7 @@ fun PairScreen(incoming: String?, onLinkUsed: () -> Unit) {
                     Spacer(Modifier.size(8.dp))
                     Text("Escanear el código")
                 }
-                Text("o pulsa «Copiar sysbridge» en el PC y pégalo aquí", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text("o pulsa «Copiar enlace» en el PC y pégalo aquí", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = pasted,

@@ -79,7 +79,7 @@ class PairDialog extends ModalDialog.ModalDialog {
         this.contentLayout.add_child(box);
 
         this.setButtons([
-            {label: 'Copiar sysbridge', action: () => this._copy()},
+            {label: 'Copiar enlace', action: () => this._copy()},
             {label: 'Cancelar', action: () => this.close(), key: Clutter.KEY_Escape, default: true},
         ]);
 
@@ -124,7 +124,7 @@ class PairDialog extends ModalDialog.ModalDialog {
             this._client.send({type: 'pair_start'});
             return;
         }
-        const qrless = this._qr.icon_size !== 260 ? ' (instala qrencode para ver el QR; usa «Copiar sysbridge»)' : '';
+        const qrless = this._qr.icon_size !== 260 ? ' (instala qrencode para ver el QR; usa «Copiar enlace»)' : '';
         this._status.text = `Caduca en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}${qrless}`;
     }
 

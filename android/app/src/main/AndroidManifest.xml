@@ -42,7 +42,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Un sysbridge de emparejado abierto desde otra app (p. ej. la cámara). -->
+            <!-- Un enlace de emparejado abierto desde otra app (p. ej. la cámara). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

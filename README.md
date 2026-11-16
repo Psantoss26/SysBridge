@@ -85,7 +85,7 @@ cd android && JAVA_HOME=/opt/android-studio/jbr ./gradlew installDebug
 ```
 
 Open **SysBridge**, tap **Escanear el código** and scan the QR from the top bar (or tap **Copiar
-sysbridge** on the PC and paste it). After that the app keeps the connection in a foreground service,
+enlace** on the PC and paste it). After that the app keeps the connection in a foreground service,
 reconnects on its own (saved addresses first, then mDNS `_sysbridge._tcp`), and starts at boot.
 
 - Dashboard: what the PC is doing right now, actions (lock, suspend, find PC, send the phone's
