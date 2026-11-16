@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Móvil simulado para probar enlaced sin la app: empareja, se autentica, recibe métricas
+"""Móvil simulado para probar sysbridged sin la app: empareja, se autentica, recibe métricas
 y aprueba (o rechaza) los desbloqueos firmando con una clave software.
 
-  fake_phone.py pair 'enlace://pair?…'     # empareja y se queda conectado
+  fake_phone.py pair 'sysbridge://pair?…'     # empareja y se queda conectado
   fake_phone.py run                         # vuelve a conectar con el emparejado guardado
   fake_phone.py run --deny                  # rechaza los desbloqueos
   fake_phone.py command lock                # envía una orden al PC
@@ -40,7 +40,7 @@ def sign(key, message: bytes) -> str:
 
 def parse_pair_uri(uri: str) -> dict:
     u = urllib.parse.urlparse(uri)
-    if u.scheme != "enlace" or u.netloc != "pair":
+    if u.scheme != "sysbridge" or u.netloc != "pair":
         raise ValueError("no es un enlace de emparejado")
     q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
     return {"server_id": q["id"], "name": q.get("n"), "user": q.get("u"), "port": int(q["p"]),
@@ -139,7 +139,7 @@ class FakePhone:
         ch = await self.recv()
         if ch["type"] != "challenge":
             raise RuntimeError(f"esperaba challenge: {ch}")
-        msg = f"enlace-auth-v1\n{srv['server_id']}\n{self.state['device_id']}\n{ch['nonce']}".encode()
+        msg = f"sysbridge-auth-v1\n{srv['server_id']}\n{self.state['device_id']}\n{ch['nonce']}".encode()
         await self.send({"type": "auth", "signature": sign(self.identity, msg)})
         w = await self.recv()
         if w["type"] != "welcome":
@@ -164,7 +164,7 @@ class FakePhone:
                         await self.send({"type": "unlock_response", "id": msg["id"], "denied": True})
                     else:
                         self.log(f"desbloqueo pedido para {msg['user']} en {msg['host']} → apruebo con 'huella'")
-                        m = (f"enlace-unlock-v1\n{srv['server_id']}\n{self.state['device_id']}\n"
+                        m = (f"sysbridge-unlock-v1\n{srv['server_id']}\n{self.state['device_id']}\n"
                              f"{msg['id']}\n{msg['nonce']}\n{msg['user']}").encode()
                         await self.send({"type": "unlock_response", "id": msg["id"],
                                          "signature": sign(self.unlock, m)})

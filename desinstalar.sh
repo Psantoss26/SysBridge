@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Quita Enlace. Conserva la identidad del PC y los móviles emparejados salvo con --purgar.
+# Quita SysBridge. Conserva la identidad del PC y los móviles emparejados salvo con --purgar.
 set -euo pipefail
 
 [[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
@@ -7,19 +7,19 @@ set -euo pipefail
 PURGAR=0
 [[ "${1:-}" == "--purgar" ]] && PURGAR=1
 USUARIO="${SUDO_USER:-}"
-EXT_UUID=enlace@psantoss26
+EXT_UUID=sysbridge@psantoss26
 PAM_FILE=/etc/pam.d/gdm-password
 
-if grep -qF /usr/lib/enlace/enlace-pam-auth "$PAM_FILE" 2>/dev/null; then
-    sed -i '\|/usr/lib/enlace/enlace-pam-auth|d' "$PAM_FILE"
+if grep -qF /usr/lib/sysbridge/sysbridge-pam-auth "$PAM_FILE" 2>/dev/null; then
+    sed -i '\|/usr/lib/sysbridge/sysbridge-pam-auth|d' "$PAM_FILE"
     echo "quitado de $PAM_FILE"
 fi
 
-systemctl disable --now enlaced 2>/dev/null || true
-rm -f /etc/systemd/system/enlaced.service
+systemctl disable --now sysbridged 2>/dev/null || true
+rm -f /etc/systemd/system/sysbridged.service
 systemctl daemon-reload
-rm -f /etc/avahi/services/enlace.service
-rm -rf /usr/lib/enlace /usr/share/doc/enlace /usr/bin/enlace
+rm -f /etc/avahi/services/sysbridge.service
+rm -rf /usr/lib/sysbridge /usr/share/doc/sysbridge /usr/bin/sysbridge
 if command -v ufw >/dev/null; then
     ufw delete allow 52525/tcp >/dev/null 2>&1 || true
 fi
@@ -32,10 +32,10 @@ if [[ -n "$USUARIO" && "$USUARIO" != root ]]; then
 fi
 
 if ((PURGAR)); then
-    rm -rf /var/lib/enlace /etc/enlace
-    userdel enlace 2>/dev/null || true
-    echo "borrados la identidad del PC, los emparejados y el usuario «enlace»"
+    rm -rf /var/lib/sysbridge /etc/sysbridge
+    userdel sysbridge 2>/dev/null || true
+    echo "borrados la identidad del PC, los emparejados y el usuario «sysbridge»"
 else
-    echo "se conservan /var/lib/enlace y /etc/enlace (borra con --purgar)"
+    echo "se conservan /var/lib/sysbridge y /etc/sysbridge (borra con --purgar)"
 fi
-echo "Enlace desinstalado"
+echo "SysBridge desinstalado"

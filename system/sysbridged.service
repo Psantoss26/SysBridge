@@ -1,0 +1,40 @@
+[Unit]
+Description=SysBridge: enlace seguro entre el móvil y este PC
+Documentation=file:///usr/share/doc/sysbridge/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=sysbridge
+Group=sysbridge
+ExecStart=/usr/lib/sysbridge/sysbridged
+Restart=on-failure
+RestartSec=3
+StateDirectory=sysbridge
+StateDirectoryMode=0700
+RuntimeDirectory=sysbridge
+RuntimeDirectoryMode=0755
+
+# Endurecimiento. Sin PrivateDevices: nvidia-smi necesita /dev/nvidia*.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

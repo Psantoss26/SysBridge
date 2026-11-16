@@ -1,12 +1,12 @@
-# Enlace protocol (v1)
+# SysBridge protocol (v1)
 
 Three channels, all newline-delimited JSON (one object per line, UTF-8, max 8 MiB per line).
 Every message has a `type`. Requests that expect a reply carry an `id` (string) that the reply echoes.
 
 ```
- phone ──TLS :52525──▶ enlaced (system service, user `enlace`)
-                          ├── /run/enlace/agent.sock ◀── GNOME extension, `enlace` CLI (owner uid only)
-                          └── /run/enlace/pam.sock   ◀── enlace-pam-auth (uid 0 only, run by pam_exec)
+ phone ──TLS :52525──▶ sysbridged (system service, user `sysbridge`)
+                          ├── /run/sysbridge/agent.sock ◀── GNOME extension, `sysbridge` CLI (owner uid only)
+                          └── /run/sysbridge/pam.sock   ◀── sysbridge-pam-auth (uid 0 only, run by pam_exec)
 ```
 
 ## Phone ↔ PC (TLS)
@@ -16,15 +16,15 @@ certificate; the phone does not check the CA chain or hostname, it **pins the SH
 certificate DER** received in the pairing QR. TCP keepalive on both ends; the phone also sends
 `ping` every 20 s and the PC drops a session silent for 75 s.
 
-**Discovery.** mDNS service `_enlace._tcp` (Avahi), TXT `id=<server_id>`. The phone also keeps
+**Discovery.** mDNS service `_sysbridge._tcp` (Avahi), TXT `id=<server_id>`. The phone also keeps
 the addresses from the QR and the last one that worked.
 
 ### Pairing
 
-The PC owner starts pairing (extension or `enlace emparejar`). The PC shows a QR with:
+The PC owner starts pairing (extension or `sysbridge emparejar`). The PC shows a QR with:
 
 ```
-enlace://pair?v=1&id=<server_id>&n=<hostname>&u=<user>&p=<port>&fp=<sha256 hex>&t=<token>&h=<ip>,<ip>
+sysbridge://pair?v=1&id=<server_id>&n=<hostname>&u=<user>&p=<port>&fp=<sha256 hex>&t=<token>&h=<ip>,<ip>
 ```
 
 The token is single use and expires after 5 minutes. The phone creates two Keystore EC P-256 keys:
@@ -48,7 +48,7 @@ After `pair_ok` the phone continues on the same connection with `hello`.
 → {"type":"hello","device_id":"…","app_version":"0.1.0","capabilities":["ring","share","notifications"]}
 ← {"type":"challenge","nonce":"<base64 32 bytes>","server_id":"…"}
 → {"type":"auth","signature":"<base64 DER ECDSA-SHA256>"}
-     signed bytes: "enlace-auth-v1\n<server_id>\n<device_id>\n<nonce>"
+     signed bytes: "sysbridge-auth-v1\n<server_id>\n<device_id>\n<nonce>"
 ← {"type":"welcome","server":{…static info…},"unlock_enabled":true|false,
     "capabilities":["metrics","commands","unlock","ring","share","permissions","dedup","notifications"],
     "permissions":{"power":true,"media":true,"share":true,"find":true,"notifications":true}}
@@ -88,7 +88,7 @@ Errors: `no_session` (nobody logged in / extension not running), `locked`, `bad_
 was not run).
 
 **Permissions.** Each command belongs to one permission, and the owner can withdraw it per phone
-(`enlace permisos power=no --movil Pixel`). All are allowed after pairing.
+(`sysbridge permisos power=no --movil Pixel`). All are allowed after pairing.
 
 | permission | commands |
 |---|---|
@@ -112,7 +112,7 @@ PC → phone
 | type | fields |
 |---|---|
 | `pong` | `t` |
-| `metrics` | see `daemon/enlace/metrics.py` (`cpu`, `mem`, `swap`, `disks`, `net`, `gpu`, `temps`, `procs`, `session`, …) |
+| `metrics` | see `daemon/sysbridge/metrics.py` (`cpu`, `mem`, `swap`, `disks`, `net`, `gpu`, `temps`, `procs`, `session`, …) |
 | `ring` | | find my phone |
 | `share` | `id`, `kind: "url"\|"text"`, `content`, `from` | a link (http/https, ≤ 4096 chars) or text (≤ 100 000 chars) sent from the PC; the app shows a notification with Open/Copy and never opens it by itself |
 | `permissions` | `permissions` | this phone's permissions changed (same shape as in `welcome`) |
@@ -133,11 +133,11 @@ its notifications.
 ```
 ← {"type":"unlock_request","id":"…","nonce":"<base64>","user":"usuario","service":"gdm-password","host":"…","expires_in":20}
 → {"type":"unlock_response","id":"…","signature":"<base64>"}     (after BiometricPrompt)
-   signed bytes: "enlace-unlock-v1\n<server_id>\n<device_id>\n<id>\n<nonce>\n<user>"
+   signed bytes: "sysbridge-unlock-v1\n<server_id>\n<device_id>\n<id>\n<nonce>\n<user>"
 → {"type":"unlock_response","id":"…","denied":true}
 ```
 
-## Agent socket (`/run/enlace/agent.sock`)
+## Agent socket (`/run/sysbridge/agent.sock`)
 
 Only the owner's uid (and root) may connect (checked with `SO_PEERCRED`).
 On connect the daemon sends a `status`. It sends a new one on every change.
@@ -162,14 +162,14 @@ Each device in `status` carries `capabilities` (from its `hello`, empty while di
 `permissions`.
 
 `phone_alert` fires when a charging phone crosses a threshold of `battery_alerts` in
-`/etc/enlace/config.json` (default `[80, 100]`), and when an unplugged phone drops to `battery_low`
+`/etc/sysbridge/config.json` (default `[80, 100]`), and when an unplugged phone drops to `battery_low`
 (default `15`; `null` turns it off). Each fires once per charge cycle: unplugging re-arms the
 charging thresholds, and plugging in re-arms the low one.
 
 Only agents that said `hello {role:"extension"}` receive `command` and the notification messages; on
 that `hello` the daemon sends every notification it holds, with `silent: true`.
 
-## PAM socket (`/run/enlace/pam.sock`)
+## PAM socket (`/run/sysbridge/pam.sock`)
 
 Only uid 0. One request per connection.
 

@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.psantoss26.enlace"
+    namespace = "com.psantoss26.sysbridge"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.psantoss26.enlace"
+        applicationId = "com.psantoss26.sysbridge"
         minSdk = 30
         targetSdk = 35
         versionCode = 1

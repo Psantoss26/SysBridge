@@ -1,4 +1,4 @@
-// Protocolo de Enlace en Kotlin puro: se prueba en el PC contra el enlaced real.
+// Protocolo de SysBridge en Kotlin puro: se prueba en el PC contra el sysbridged real.
 plugins {
     id("org.jetbrains.kotlin.jvm")
 }
@@ -21,6 +21,6 @@ dependencies {
 
 tasks.test {
     // Ruta del repo para arrancar el daemon de desarrollo en las pruebas de integración.
-    systemProperty("enlace.repo", rootProject.projectDir.parentFile.absolutePath)
+    systemProperty("sysbridge.repo", rootProject.projectDir.parentFile.absolutePath)
     testLogging { events("passed", "failed", "skipped"); showStandardStreams = false }
 }

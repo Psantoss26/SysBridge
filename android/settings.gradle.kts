@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Enlace"
+rootProject.name = "SysBridge"
 include(":core", ":app")

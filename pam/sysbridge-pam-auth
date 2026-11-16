@@ -1,0 +1,45 @@
+#!/usr/bin/python3 -I
+"""Ayudante de pam_exec: pide al móvil emparejado que apruebe el inicio de sesión con su huella.
+
+Uso en /etc/pam.d/gdm-password (antes de @include common-auth):
+  auth [success=done default=ignore] pam_exec.so quiet stdout /usr/lib/sysbridge/sysbridge-pam-auth
+
+Sale con 0 solo si el móvil firma la petición tras la huella. Cualquier otro caso (sin móvil,
+rechazo, tiempo agotado, servicio caído) sale con 1 y PAM sigue con la contraseña.
+"""
+import json
+import os
+import socket
+import sys
+
+SOCK = os.environ.get("SYSBRIDGE_PAM_SOCKET", "/run/sysbridge/pam.sock")
+TIMEOUT = int(os.environ.get("SYSBRIDGE_PAM_TIMEOUT", "20"))
+
+
+def main() -> int:
+    user = os.environ.get("PAM_USER", "")
+    if not user or os.environ.get("PAM_TYPE", "auth") != "auth":
+        return 1
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(2)
+        s.connect(SOCK)
+        req = {"type": "unlock", "user": user, "service": os.environ.get("PAM_SERVICE", "?"),
+               "timeout": TIMEOUT}
+        s.sendall((json.dumps(req) + "\n").encode())
+        s.settimeout(TIMEOUT + 5)
+        f = s.makefile("r", encoding="utf-8")
+        for line in f:
+            msg = json.loads(line)
+            if msg.get("type") == "pending":
+                names = ", ".join(n for n in msg.get("devices", []) if n) or "tu móvil"
+                print(f"Confirma con la huella en {names}…", flush=True)
+            elif msg.get("type") == "result":
+                return 0 if msg.get("ok") else 1
+    except (OSError, ValueError):
+        pass
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

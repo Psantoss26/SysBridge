@@ -1,4 +1,4 @@
-# Enlace
+# SysBridge
 
 Links an Android phone to an Ubuntu/GNOME PC over the local network (or Tailscale):
 
@@ -21,18 +21,18 @@ phone for testing the PC side.
 ## Architecture
 
 ```
- phone ──TLS :52525──▶ enlaced (system service, user `enlace`)
-                          ├── /run/enlace/agent.sock ◀── GNOME extension, `enlace` CLI (owner only)
-                          └── /run/enlace/pam.sock   ◀── enlace-pam-auth (root only, from pam_exec)
+ phone ──TLS :52525──▶ sysbridged (system service, user `sysbridge`)
+                          ├── /run/sysbridge/agent.sock ◀── GNOME extension, `sysbridge` CLI (owner only)
+                          └── /run/sysbridge/pam.sock   ◀── sysbridge-pam-auth (root only, from pam_exec)
 ```
 
 | Part | Path in repo | Installed to |
 | --- | --- | --- |
-| Service (Python 3, asyncio) | `daemon/` | `/usr/lib/enlace/`, unit `enlaced.service` |
-| PAM helper | `pam/enlace-pam-auth` | `/usr/lib/enlace/enlace-pam-auth` |
-| CLI | `cli/enlace` | `/usr/bin/enlace` |
-| GNOME Shell extension (49–51) | `extension/enlace@psantoss26/` | `~/.local/share/gnome-shell/extensions/` |
-| mDNS announcement | `system/enlace.avahi.service` | `/etc/avahi/services/enlace.service` |
+| Service (Python 3, asyncio) | `daemon/` | `/usr/lib/sysbridge/`, unit `sysbridged.service` |
+| PAM helper | `pam/sysbridge-pam-auth` | `/usr/lib/sysbridge/sysbridge-pam-auth` |
+| CLI | `cli/sysbridge` | `/usr/bin/sysbridge` |
+| GNOME Shell extension (49–51) | `extension/sysbridge@psantoss26/` | `~/.local/share/gnome-shell/extensions/` |
+| mDNS announcement | `system/sysbridge.avahi.service` | `/etc/avahi/services/sysbridge.service` |
 
 The wire protocol is in [docs/protocolo.md](docs/protocolo.md).
 
@@ -43,7 +43,7 @@ The wire protocol is in [docs/protocolo.md](docs/protocolo.md).
 ```
 
 It asks for sudo, installs `python3-psutil`, `python3-cryptography` and `qrencode` if missing,
-creates the `enlace` system user, starts `enlaced`, opens port 52525/tcp in ufw (only if ufw is
+creates the `sysbridge` system user, starts `sysbridged`, opens port 52525/tcp in ufw (only if ufw is
 active), publishes the mDNS service and installs the extension for your user. On Wayland, log out
 and back in once so GNOME Shell sees the new extension.
 
@@ -54,27 +54,27 @@ To also enable fingerprint unlock (only useful once the app exists):
 ```
 
 This adds one line before `@include common-auth` in `/etc/pam.d/gdm-password` and keeps a copy in
-`gdm-password.enlace-backup`.
+`gdm-password.sysbridge-backup`.
 
 Uninstall with `./desinstalar.sh`. Add `--purgar` to also delete the PC identity and pairings.
 
 ## Use
 
-- Top bar → phone icon → **Emparejar un móvil…** shows the pairing QR. `enlace emparejar` does
+- Top bar → phone icon → **Emparejar un móvil…** shows the pairing QR. `sysbridge emparejar` does
   the same in the terminal.
-- `enlace estado` lists the paired phones; `enlace buscar` rings them; `enlace olvidar <name|id>`
+- `sysbridge estado` lists the paired phones; `sysbridge buscar` rings them; `sysbridge olvidar <name|id>`
   unpairs one.
-- `enlace enviar https://…` (or `enlace enviar some text`, or `echo … | enlace enviar`) sends a
+- `sysbridge enviar https://…` (or `sysbridge enviar some text`, or `echo … | sysbridge enviar`) sends a
   link or text to the phone. It arrives as a notification with **Abrir**/**Copiar**; nothing opens
   by itself. `--movil <name|id>` picks one phone when several are connected.
-- `enlace permisos` shows what each phone may do; `enlace permisos power=no media=si --movil Pixel`
+- `sysbridge permisos` shows what each phone may do; `sysbridge permisos power=no media=si --movil Pixel`
   changes it. Permissions: `power` (lock, suspend), `media` (media keys, volume), `share`
   (notifications, links, clipboard), `find` (find my PC), `notifications` (show the phone's
   notifications on the PC). The extension menu has the same switches.
-- Battery notices are set in `/etc/enlace/config.json`: `"battery_alerts": [80, 100]` (charging
+- Battery notices are set in `/etc/sysbridge/config.json`: `"battery_alerts": [80, 100]` (charging
   thresholds, `[]` to turn them off) and `"battery_low": 15` (`null` to turn it off). Restart
-  `enlaced` after changing them. Each notice fires once per charge cycle.
-- Logs: `journalctl -u enlaced -f`.
+  `sysbridged` after changing them. Each notice fires once per charge cycle.
+- Logs: `journalctl -u sysbridged -f`.
 
 ### Phone
 
@@ -84,9 +84,9 @@ Build and install the app (needs USB or wireless debugging on the phone):
 cd android && JAVA_HOME=/opt/android-studio/jbr ./gradlew installDebug
 ```
 
-Open **Enlace**, tap **Escanear el código** and scan the QR from the top bar (or tap **Copiar
-enlace** on the PC and paste it). After that the app keeps the connection in a foreground service,
-reconnects on its own (saved addresses first, then mDNS `_enlace._tcp`), and starts at boot.
+Open **SysBridge**, tap **Escanear el código** and scan the QR from the top bar (or tap **Copiar
+sysbridge** on the PC and paste it). After that the app keeps the connection in a foreground service,
+reconnects on its own (saved addresses first, then mDNS `_sysbridge._tcp`), and starts at boot.
 
 - Dashboard: what the PC is doing right now, actions (lock, suspend, find PC, send the phone's
   clipboard, media and volume), and live CPU, RAM, GPU, network, disk and process figures. Metrics
@@ -101,7 +101,7 @@ reconnects on its own (saved addresses first, then mDNS `_enlace._tcp`), and sta
 - If the connection drops, the dashboard and the persistent notification say **Reconectando…**.
   A command cut off by a reconnect is resent once with the same id, and the PC does not run it twice.
 - Phone notifications on the PC: tap **Activar** on the dashboard hint (or ⋮ → **Notificaciones en
-  el PC**) and allow **Enlace** in Android's notification access settings. Ongoing notifications
+  el PC**) and allow **SysBridge** in Android's notification access settings. Ongoing notifications
   (music, downloads, navigation) are not sent; calls are. On the PC, a click hides a notification
   there only; closing it (×, or *Clear all*) also clears it on the phone. Actions run on the
   phone, and actions with a reply open a text box on the PC.
@@ -139,10 +139,10 @@ Things to know:
 
 ```bash
 python3 -m unittest discover -s tests -v           # 24 end-to-end tests with a simulated phone
-python3 daemon/enlaced --owner "$USER" --config /dev/null --dev \
-    --state-dir /tmp/enlace-state --runtime-dir "$XDG_RUNTIME_DIR/enlace-dev" --port 52626
-ENLACE_RUNTIME_DIR="$XDG_RUNTIME_DIR/enlace-dev" cli/enlace emparejar
-tools/fake_phone.py pair 'enlace://pair?…'          # then: fake_phone.py run | command notify '{"title":"Hi"}'
+python3 daemon/sysbridged --owner "$USER" --config /dev/null --dev \
+    --state-dir /tmp/sysbridge-state --runtime-dir "$XDG_RUNTIME_DIR/sysbridge-dev" --port 52626
+SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" cli/sysbridge emparejar
+tools/fake_phone.py pair 'sysbridge://pair?…'          # then: fake_phone.py run | command notify '{"title":"Hi"}'
 ```
 
 Android (`android/`): `:core` is the protocol in plain Kotlin, tested on the PC against the real
@@ -150,11 +150,11 @@ dev daemon; `:app` is the Compose app.
 
 ```bash
 cd android
-JAVA_HOME=/opt/android-studio/jbr ./gradlew :core:test            # pairs and talks to a dev enlaced
+JAVA_HOME=/opt/android-studio/jbr ./gradlew :core:test            # pairs and talks to a dev sysbridged
 JAVA_HOME=/opt/android-studio/jbr ./gradlew :app:assembleDebug :app:lintDebug
 ```
 
-The extension reads `ENLACE_RUNTIME_DIR` too. Keep the runtime dir path short, because Unix socket
+The extension reads `SYSBRIDGE_RUNTIME_DIR` too. Keep the runtime dir path short, because Unix socket
 paths are limited to 108 bytes.
 
 Don't test the `lock` command in a headless or nested GNOME Shell. Shell sessions started that
@@ -170,7 +170,7 @@ Undo it with
    tiles, share sheet, "find my phone".
 3. **Fingerprint unlock**: a `BiometricPrompt` that signs with the unlock key, as a high-priority
    notification that also works from the phone's lock screen. Then enable it with `--huella`.
-4. **Remote screen**: Sunshine on the PC and Moonlight on the phone, with Enlace handling Wake-on-LAN
+4. **Remote screen**: Sunshine on the PC and Moonlight on the phone, with SysBridge handling Wake-on-LAN
    and the "start streaming" command.
 5. **Jarvis**: expose metrics and commands to the Jarvis agent, so it can ask the phone to
    approve actions.

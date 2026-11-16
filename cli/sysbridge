@@ -1,0 +1,216 @@
+#!/usr/bin/python3 -I
+"""sysbridge: estado y gestión desde la terminal (habla con sysbridged por /run/sysbridge/agent.sock)."""
+import argparse
+import base64
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+SOCK = os.path.join(os.environ.get("SYSBRIDGE_RUNTIME_DIR", "/run/sysbridge"), "agent.sock")
+
+
+def conectar():
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.connect(SOCK)
+    except OSError:
+        sys.exit(f"No se puede hablar con sysbridged ({SOCK}). ¿Está activo? systemctl status sysbridged")
+    f = s.makefile("rw", encoding="utf-8")
+    primero = json.loads(f.readline())
+    if primero.get("type") == "error":
+        sys.exit(primero.get("message"))
+    return f, primero
+
+
+def enviar(f, msg):
+    f.write(json.dumps(msg) + "\n")
+    f.flush()
+
+
+def esperar(f, tipo):
+    for line in f:
+        msg = json.loads(line)
+        if msg.get("type") == tipo:
+            return msg
+    sys.exit("sysbridged cerró la conexión")
+
+
+def hace(ts):
+    if not ts:
+        return "nunca"
+    s = int(time.time() - ts)
+    if s < 60:
+        return "ahora"
+    if s < 3600:
+        return f"hace {s // 60} min"
+    if s < 86400:
+        return f"hace {s // 3600} h"
+    return f"hace {s // 86400} días"
+
+
+def estado(args):
+    _, st = conectar()
+    if args.json:
+        print(json.dumps(st, indent=2, ensure_ascii=False))
+        return
+    srv = st["server"]
+    print(f"PC: {srv['name']} · usuario {srv['user']} · puerto {srv['port']} · id {srv['id']}")
+    print(f"Huella TLS: {srv['fingerprint'][:32]}…")
+    if not st["devices"]:
+        print("Sin móviles emparejados. Usa: sysbridge emparejar")
+    for d in st["devices"]:
+        icono = "●" if d["connected"] else "○"
+        extra = []
+        ph = d.get("phone") or {}
+        if "battery" in ph:
+            extra.append(f"batería {ph['battery']}%{' ⚡' if ph.get('charging') else ''}")
+        extra.append(f"desde {d['address']}" if d["connected"] else f"visto {hace(d['last_seen'])}")
+        extra.append("desbloqueo con huella" if d["unlock_capable"] else "sin desbloqueo")
+        print(f"{icono} {d['name']} ({d['model'] or 'móvil'}) · {' · '.join(extra)}")
+        print(f"    id {d['id']}")
+
+
+def emparejar(args):
+    f, _ = conectar()
+    enviar(f, {"type": "hello", "role": "cli"})
+    enviar(f, {"type": "pair_start"})
+    p = esperar(f, "pairing")
+    print("Escanea este código con la app SysBridge del móvil (caduca en 5 minutos):\n")
+    if shutil.which("qrencode"):
+        subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2", p["uri"]])
+    else:
+        print("(instala qrencode para ver el QR aquí: sudo apt install qrencode)")
+    print(f"\nO introduce este enlace a mano:\n{p['uri']}\n")
+    if args.png and p.get("qr_png"):
+        with open(args.png, "wb") as out:
+            out.write(base64.b64decode(p["qr_png"]))
+        print(f"QR guardado en {args.png}")
+    print("Esperando al móvil… (Ctrl+C para cancelar)")
+    try:
+        msg = esperar(f, "paired")
+        print(f"✓ Emparejado: {msg['device']['name']}")
+    except KeyboardInterrupt:
+        enviar(f, {"type": "pair_cancel"})
+        print("\nCancelado.")
+
+
+def olvidar(args):
+    f, st = conectar()
+    ids = [d["id"] for d in st["devices"] if d["id"].startswith(args.id) or d["name"] == args.id]
+    if len(ids) != 1:
+        sys.exit("No hay un único móvil que coincida. Mira los ids con: sysbridge estado")
+    enviar(f, {"type": "unpair", "device_id": ids[0]})
+    print("✓ Olvidado" if esperar(f, "unpair_result")["ok"] else "No se pudo olvidar")
+
+
+def un_movil(st, clave):
+    if clave is None:
+        conectados = [d for d in st["devices"] if d["connected"]]
+        if len(conectados) == 1:
+            return conectados[0]
+        if not conectados:
+            sys.exit("No hay ningún móvil conectado")
+        sys.exit("Hay varios móviles conectados: indica cuál con --movil (id o nombre)")
+    ds = [d for d in st["devices"] if d["id"].startswith(clave) or d["name"] == clave]
+    if len(ds) != 1:
+        sys.exit("No hay un único móvil que coincida. Mira los ids con: sysbridge estado")
+    return ds[0]
+
+
+ERRORES_ENVIO = {
+    "not_connected": "El móvil no está conectado",
+    "unsupported": "La app del móvil es antigua y no sabe recibir esto: actualízala",
+    "bad_args": "Solo se pueden enviar enlaces http(s) o texto (hasta 100 000 caracteres)",
+}
+
+
+def enviar_al_movil(args):
+    f, st = conectar()
+    contenido = " ".join(args.contenido) if args.contenido else sys.stdin.read().rstrip("\n")
+    es_url = re.fullmatch(r"https?://\S+", contenido.strip(), re.IGNORECASE) is not None
+    if es_url:
+        contenido = contenido.strip()
+    msg = {"type": "share", "kind": "url" if es_url else "text", "content": contenido}
+    if args.movil:
+        msg["device_id"] = un_movil(st, args.movil)["id"]
+    enviar(f, msg)
+    r = esperar(f, "share_result")
+    if not r["ok"]:
+        sys.exit(ERRORES_ENVIO.get(r.get("error"), "No se pudo enviar"))
+    print("✓ Enlace enviado al móvil" if es_url else "✓ Texto enviado al móvil")
+
+
+PERMISOS = {
+    "power": "bloquear y suspender",
+    "media": "multimedia y volumen",
+    "share": "enlaces, texto y avisos",
+    "find": "hacer sonar el PC",
+    "notifications": "mostrar sus notificaciones",
+}
+
+
+def permisos(args):
+    f, st = conectar()
+    if not st["devices"]:
+        sys.exit("Sin móviles emparejados")
+    if args.cambios:
+        d = un_movil(st, args.movil) if args.movil or len(st["devices"]) > 1 else st["devices"][0]
+        for cambio in args.cambios:
+            nombre, _, valor = cambio.partition("=")
+            if nombre not in PERMISOS or valor not in ("si", "sí", "no", "on", "off"):
+                sys.exit(f"Formato: permiso=si|no, con permiso en {', '.join(PERMISOS)}")
+            enviar(f, {"type": "set_permission", "device_id": d["id"], "permission": nombre,
+                       "allowed": valor in ("si", "sí", "on")})
+            if not esperar(f, "permission_result")["ok"]:
+                sys.exit("No se pudo cambiar el permiso")
+        enviar(f, {"type": "status"})
+        st = esperar(f, "status")
+    for d in st["devices"]:
+        if args.movil and not (d["id"].startswith(args.movil) or d["name"] == args.movil):
+            continue
+        print(f"{d['name']} ({d['id'][:8]})")
+        for nombre, desc in PERMISOS.items():
+            ok = d.get("permissions", {}).get(nombre, True)
+            print(f"  {'✓' if ok else '✗'} {nombre:<13} {desc}")
+
+
+def buscar(_args):
+    f, _ = conectar()
+    enviar(f, {"type": "ring"})
+    print("✓ El móvil está sonando" if esperar(f, "ring_result")["ok"] else "No hay ningún móvil conectado")
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="sysbridge", description="SysBridge: tu móvil conectado a este PC")
+    sub = ap.add_subparsers(dest="orden")
+    e = sub.add_parser("estado", help="PC y móviles emparejados")
+    e.add_argument("--json", action="store_true")
+    e.set_defaults(func=estado)
+    p = sub.add_parser("emparejar", help="muestra el QR para emparejar un móvil")
+    p.add_argument("--png", help="guarda también el QR en este archivo")
+    p.set_defaults(func=emparejar)
+    o = sub.add_parser("olvidar", help="olvida un móvil (id o nombre)")
+    o.add_argument("id")
+    o.set_defaults(func=olvidar)
+    sub.add_parser("buscar", help="hace sonar el móvil").set_defaults(func=buscar)
+    s = sub.add_parser("enviar", help="envía un enlace o un texto al móvil (sin argumentos, lee la entrada)")
+    s.add_argument("contenido", nargs="*")
+    s.add_argument("--movil", help="id o nombre del móvil, si hay varios conectados")
+    s.set_defaults(func=enviar_al_movil)
+    pe = sub.add_parser("permisos", help="qué puede hacer cada móvil en este PC (p. ej. power=no)")
+    pe.add_argument("cambios", nargs="*", metavar="permiso=si|no")
+    pe.add_argument("--movil", help="id o nombre del móvil")
+    pe.set_defaults(func=permisos)
+    args = ap.parse_args()
+    if not args.orden:
+        args = ap.parse_args(["estado"])
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala Enlace: servicio enlaced, CLI, extensión de GNOME y (con --huella) el desbloqueo por PAM.
+# Instala SysBridge: servicio sysbridged, CLI, extensión de GNOME y (con --huella) el desbloqueo por PAM.
 #
 #   ./instalar.sh            servicio + extensión
 #   ./instalar.sh --huella   además, añade el desbloqueo con la huella del móvil a gdm-password
@@ -21,10 +21,10 @@ done
 id "$USUARIO" >/dev/null
 
 PUERTO=52525
-LIB=/usr/lib/enlace
-EXT_UUID=enlace@psantoss26
+LIB=/usr/lib/sysbridge
+EXT_UUID=sysbridge@psantoss26
 PAM_FILE=/etc/pam.d/gdm-password
-PAM_LINE="auth [success=done default=ignore] pam_exec.so quiet stdout $LIB/enlace-pam-auth"
+PAM_LINE="auth [success=done default=ignore] pam_exec.so quiet stdout $LIB/sysbridge-pam-auth"
 
 paso() { printf '\n\033[1m→ %s\033[0m\n' "$*"; }
 
@@ -39,9 +39,9 @@ else
     echo "todo instalado"
 fi
 
-paso "Usuario del sistema «enlace»"
-if ! id enlace >/dev/null 2>&1; then
-    useradd --system --home-dir /var/lib/enlace --no-create-home --shell /usr/sbin/nologin enlace
+paso "Usuario del sistema «sysbridge»"
+if ! id sysbridge >/dev/null 2>&1; then
+    useradd --system --home-dir /var/lib/sysbridge --no-create-home --shell /usr/sbin/nologin sysbridge
     echo "creado"
 else
     echo "ya existe"
@@ -49,54 +49,54 @@ fi
 
 paso "Archivos en $LIB"
 rm -rf "$LIB"
-install -d -m 0755 "$LIB" "$LIB/enlace"
-install -m 0644 "$SRC"/daemon/enlace/*.py "$LIB/enlace/"
-install -m 0755 "$SRC/daemon/enlaced" "$LIB/enlaced"
-install -m 0755 "$SRC/pam/enlace-pam-auth" "$LIB/enlace-pam-auth"
-install -m 0755 "$SRC/cli/enlace" /usr/bin/enlace
-install -d -m 0755 /usr/share/doc/enlace
-install -m 0644 "$SRC/README.md" "$SRC/docs/protocolo.md" /usr/share/doc/enlace/
+install -d -m 0755 "$LIB" "$LIB/sysbridge"
+install -m 0644 "$SRC"/daemon/sysbridge/*.py "$LIB/sysbridge/"
+install -m 0755 "$SRC/daemon/sysbridged" "$LIB/sysbridged"
+install -m 0755 "$SRC/pam/sysbridge-pam-auth" "$LIB/sysbridge-pam-auth"
+install -m 0755 "$SRC/cli/sysbridge" /usr/bin/sysbridge
+install -d -m 0755 /usr/share/doc/sysbridge
+install -m 0644 "$SRC/README.md" "$SRC/docs/protocolo.md" /usr/share/doc/sysbridge/
 
-paso "Configuración (/etc/enlace/config.json)"
-install -d -m 0755 /etc/enlace
-if [[ ! -f /etc/enlace/config.json ]]; then
-    printf '{\n  "owner": "%s",\n  "port": %d\n}\n' "$USUARIO" "$PUERTO" > /etc/enlace/config.json
-    chmod 0644 /etc/enlace/config.json
+paso "Configuración (/etc/sysbridge/config.json)"
+install -d -m 0755 /etc/sysbridge
+if [[ ! -f /etc/sysbridge/config.json ]]; then
+    printf '{\n  "owner": "%s",\n  "port": %d\n}\n' "$USUARIO" "$PUERTO" > /etc/sysbridge/config.json
+    chmod 0644 /etc/sysbridge/config.json
     echo "dueño: $USUARIO"
 else
     echo "se conserva la existente"
 fi
 
-paso "Servicio enlaced"
-install -m 0644 "$SRC/system/enlaced.service" /etc/systemd/system/enlaced.service
+paso "Servicio sysbridged"
+install -m 0644 "$SRC/system/sysbridged.service" /etc/systemd/system/sysbridged.service
 systemctl daemon-reload
-systemctl enable enlaced >/dev/null 2>&1
-systemctl restart enlaced
+systemctl enable sysbridged >/dev/null 2>&1
+systemctl restart sysbridged
 for _ in $(seq 20); do
-    [[ -S /run/enlace/agent.sock ]] && break
+    [[ -S /run/sysbridge/agent.sock ]] && break
     sleep 0.5
 done
-if systemctl is-active --quiet enlaced; then
+if systemctl is-active --quiet sysbridged; then
     echo "activo"
 else
-    echo "¡enlaced no arrancó! Mira: journalctl -u enlaced -n 50" >&2
+    echo "¡sysbridged no arrancó! Mira: journalctl -u sysbridged -n 50" >&2
     exit 1
 fi
 
 paso "Anuncio en la red local (Avahi)"
 if [[ -d /etc/avahi/services ]]; then
-    ID=$(python3 -c 'import json;print(json.load(open("/var/lib/enlace/state.json"))["server_id"])' 2>/dev/null || echo "")
+    ID=$(python3 -c 'import json;print(json.load(open("/var/lib/sysbridge/state.json"))["server_id"])' 2>/dev/null || echo "")
     sed -e "s/@SERVER_ID@/$ID/" -e "s/<port>52525</<port>$PUERTO</" \
-        "$SRC/system/enlace.avahi.service" > /etc/avahi/services/enlace.service
-    chmod 0644 /etc/avahi/services/enlace.service
-    echo "anunciado como _enlace._tcp"
+        "$SRC/system/sysbridge.avahi.service" > /etc/avahi/services/sysbridge.service
+    chmod 0644 /etc/avahi/services/sysbridge.service
+    echo "anunciado como _sysbridge._tcp"
 else
     echo "Avahi no está instalado: la app tendrá que usar la IP del QR"
 fi
 
 paso "Cortafuegos"
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active\|Estado: activo"; then
-    ufw allow "$PUERTO/tcp" comment "Enlace" >/dev/null
+    ufw allow "$PUERTO/tcp" comment "SysBridge" >/dev/null
     echo "ufw: abierto $PUERTO/tcp"
 else
     echo "ufw no está activo; nada que hacer"
@@ -118,21 +118,21 @@ fi
 
 if ((HUELLA)); then
     paso "Desbloqueo con la huella del móvil ($PAM_FILE)"
-    if grep -qF "$LIB/enlace-pam-auth" "$PAM_FILE"; then
+    if grep -qF "$LIB/sysbridge-pam-auth" "$PAM_FILE"; then
         echo "ya estaba"
     else
-        cp -a "$PAM_FILE" "$PAM_FILE.enlace-backup"
+        cp -a "$PAM_FILE" "$PAM_FILE.sysbridge-backup"
         # Antes de common-auth: si el móvil aprueba, listo; si no, se pide la contraseña.
         sed -i "0,/^@include common-auth/s||$PAM_LINE\n@include common-auth|" "$PAM_FILE"
-        grep -qF "$LIB/enlace-pam-auth" "$PAM_FILE" || { printf 'no encontré «@include common-auth»; añade a mano:\n  %s\n' "$PAM_LINE" >&2; exit 1; }
-        echo "añadido (copia en $PAM_FILE.enlace-backup)"
+        grep -qF "$LIB/sysbridge-pam-auth" "$PAM_FILE" || { printf 'no encontré «@include common-auth»; añade a mano:\n  %s\n' "$PAM_LINE" >&2; exit 1; }
+        echo "añadido (copia en $PAM_FILE.sysbridge-backup)"
     fi
 fi
 
 paso "Listo"
 cat <<EOF
-  enlace estado        estado del servicio y del móvil
-  enlace emparejar     muestra el QR en la terminal (o usa el menú del icono del móvil)
-  journalctl -u enlaced -f
+  sysbridge estado        estado del servicio y del móvil
+  sysbridge emparejar     muestra el QR en la terminal (o usa el menú del icono del móvil)
+  journalctl -u sysbridged -f
 EOF
 ((HUELLA)) || echo "  Para entrar con la huella del móvil: ./instalar.sh --huella"

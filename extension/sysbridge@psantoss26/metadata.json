@@ -1,0 +1,16 @@
+{
+  "uuid": "sysbridge@psantoss26",
+  "name": "SysBridge",
+  "description": "Keeps your phone linked to this PC over the local network: phone status and battery in the top bar, QR pairing, find your phone, and commands from the phone (lock, suspend, media, volume, links, clipboard). Works with the sysbridged service, which also lets the phone approve logins with its fingerprint.",
+  "shell-version": [
+    "49",
+    "50",
+    "51"
+  ],
+  "session-modes": [
+    "user",
+    "unlock-dialog"
+  ],
+  "version": 1,
+  "url": "https://github.com/Psantoss26/sysbridge"
+}

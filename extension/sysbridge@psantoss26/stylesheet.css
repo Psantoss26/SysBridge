@@ -1,0 +1,51 @@
+.sysbridge-battery {
+    padding-left: 4px;
+    font-feature-settings: "tnum";
+}
+
+.sysbridge-offline .system-status-icon,
+.sysbridge-offline .popup-menu-icon {
+    opacity: 0.45;
+}
+
+.sysbridge-pair-box {
+    spacing: 14px;
+    padding: 8px 12px;
+}
+
+.sysbridge-pair-title {
+    font-weight: bold;
+    font-size: 1.3em;
+}
+
+.sysbridge-pair-help {
+    text-align: center;
+    color: #c0bfbc;
+}
+
+.sysbridge-qr {
+    background-color: #ffffff;
+    border-radius: 12px;
+    padding: 12px;
+}
+
+.sysbridge-pair-status {
+    font-feature-settings: "tnum";
+    color: #9a9996;
+}
+
+.sysbridge-reply-box {
+    spacing: 12px;
+    padding: 8px 12px;
+    min-width: 380px;
+}
+
+.sysbridge-reply-title {
+    font-weight: bold;
+    font-size: 1.15em;
+}
+
+.sysbridge-reply-quote {
+    color: #c0bfbc;
+    max-width: 420px;
+}
