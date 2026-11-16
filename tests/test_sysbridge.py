@@ -478,6 +478,9 @@ class CleanNameTest(unittest.TestCase):
         self.assertEqual(clean_name(""), "archivo")
         self.assertEqual(clean_name("dir/"), "archivo")
         self.assertEqual(clean_name("a\x00b\nc\x7f.txt"), "abc.txt")
+        self.assertEqual(clean_name("\ud800a.txt"), "a.txt")  # sustituto suelto: no debe lanzar
+        self.assertEqual(clean_name("foto\u202egpj.exe"), "fotogpj.exe")  # RLO
+        self.assertEqual(clean_name("a\u2028b"), "ab")
         largo = clean_name("x" * 300 + ".jpg")
         self.assertLessEqual(len(largo.encode()), 200)
         self.assertTrue(largo.endswith(".jpg"))
