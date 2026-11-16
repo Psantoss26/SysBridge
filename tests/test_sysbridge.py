@@ -208,6 +208,17 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(code, 1)
         self.assertIn("ok.txt: El móvil no está conectado", err)
 
+    async def test_cli_send_fifo_does_not_hang(self):
+        phone = await self.paired_phone()
+        fifo = self.write_tmp("x", b"").parent / "tuberia"
+        os.mkfifo(fifo)
+        ok = self.write_tmp("ok.txt", b"ok")
+        code, out, err = await self.run_cli("enviar-archivo", fifo, ok)  # run_cli ya tiene tope de 20 s
+        self.assertEqual(code, 1)
+        self.assertIn(f"{fifo}: No es un archivo normal", err)
+        self.assertIn("✓ ok.txt", out)
+        self.assertEqual((await phone.wait_event("_file_received"))["name"], "ok.txt")
+
     async def test_cli_send_ok_exit_zero(self):
         await self.paired_phone()
         code, out, err = await self.run_cli("enviar-archivo", self.write_tmp("z.txt", b"z"))

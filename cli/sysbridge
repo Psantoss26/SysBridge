@@ -171,40 +171,45 @@ def enviar_un_archivo(ruta, device_id, tty):
     """Manda un archivo por files.sock. Devuelve None si fue bien o el mensaje de error."""
     nombre = os.path.basename(ruta) or ruta
     try:
-        fd = os.open(ruta, os.O_RDONLY | os.O_CLOEXEC)
+        fd = os.open(ruta, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)  # sin bloquear en una FIFO
     except OSError as e:
         return e.strerror or "No se puede abrir"
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            return "No es un archivo normal (las carpetas no se pueden enviar)"
+            return "No es un archivo normal (no se envían carpetas, tuberías ni dispositivos)"
+        os.set_blocking(fd, True)  # la marca viaja con el descriptor: que el servicio lo reciba normal
         try:
-            s.connect(FILES_SOCK)
-        except OSError:
-            sys.exit(f"No se puede hablar con sysbridged ({FILES_SOCK}). ¿Está activo? systemctl status sysbridged")
-        msg = {"type": "send_file", "name": nombre}
-        if device_id:
-            msg["device_id"] = device_id
-        # El descriptor viaja con la petición. Después no se cierra ni se apaga la escritura del
-        # socket: cualquier EOF del cliente cancela el envío.
-        socket.send_fds(s, [(json.dumps(msg) + "\n").encode()], [fd])
-        os.close(fd)
-        fd = -1
-        f = s.makefile("r", encoding="utf-8")
-        for line in f:
-            r = json.loads(line)
-            if r.get("type") == "send_file_progress" and tty and r.get("size"):
-                sys.stdout.write(f"\r{nombre}  {min(100, r['sent'] * 100 // r['size'])} %")
-                sys.stdout.flush()
-            elif r.get("type") in ("send_file_result", "error"):
-                if tty:
-                    sys.stdout.write("\r\033[K")
-                if r.get("ok") is True:
-                    print(f"✓ {nombre}")
-                    return None
-                codigo = r.get("error") or r.get("code")
-                return ERRORES_ARCHIVO.get(codigo, f"No se pudo enviar ({codigo})")
-        return "sysbridged cerró la conexión"
+            try:
+                s.connect(FILES_SOCK)
+            except OSError:
+                sys.exit(f"No se puede hablar con sysbridged ({FILES_SOCK}). ¿Está activo? systemctl status sysbridged")
+            msg = {"type": "send_file", "name": nombre}
+            if device_id:
+                msg["device_id"] = device_id
+            # El descriptor viaja con la petición. Después no se cierra ni se apaga la escritura del
+            # socket: cualquier EOF del cliente cancela el envío.
+            socket.send_fds(s, [(json.dumps(msg) + "\n").encode()], [fd])
+            os.close(fd)
+            fd = -1
+            f = s.makefile("r", encoding="utf-8")
+            for line in f:
+                r = json.loads(line)
+                if r.get("type") == "send_file_progress" and tty and r.get("size"):
+                    sys.stdout.write(f"\r{nombre}  {min(100, r['sent'] * 100 // r['size'])} %")
+                    sys.stdout.flush()
+                elif r.get("type") in ("send_file_result", "error"):
+                    if tty:
+                        sys.stdout.write("\r\033[K")
+                    if r.get("ok") is True:
+                        print(f"✓ {nombre}")
+                        return None
+                    codigo = r.get("error") or r.get("code")
+                    return ERRORES_ARCHIVO.get(codigo, f"No se pudo enviar ({codigo})")
+            return "sysbridged cerró la conexión"
+        except (OSError, ValueError, LookupError, AttributeError, TypeError) as e:
+            # Un fallo del socket o una respuesta ilegible solo cuenta para este archivo.
+            return f"Se perdió la conexión con sysbridged ({e.__class__.__name__}): inténtalo de nuevo"
     finally:
         if fd >= 0:
             os.close(fd)
@@ -222,6 +227,8 @@ def enviar_archivo(args):
         error = enviar_un_archivo(ruta, device_id, tty)
         if error:
             fallos += 1
+            if tty:
+                sys.stdout.write("\r\033[K")
             sys.stdout.flush()
             print(f"{ruta}: {error}", file=sys.stderr)
     sys.exit(1 if fallos else 0)
