@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import DEFAULT_PORT, __version__, crypto
+from .files import Transfers
 from .metrics import MetricsCollector, local_addresses
 from .protocol import MAX_LINE, ProtocolError, encode, read_message
 from .store import Store
@@ -89,8 +90,8 @@ def clean_notification(msg: dict) -> dict | None:
     return out
 
 
-def peer_uid(writer: asyncio.StreamWriter) -> int | None:
-    sock = writer.get_extra_info("socket")
+def peer_uid(conn: asyncio.StreamWriter | socket.socket) -> int | None:
+    sock = conn if isinstance(conn, socket.socket) else conn.get_extra_info("socket")
     if sock is None:
         return None
     try:
@@ -244,6 +245,9 @@ class Daemon:
         self.metrics: MetricsCollector | None = None
         self._metrics_task: asyncio.Task | None = None
         self._servers: list[asyncio.base_events.Server] = []
+        self.files = Transfers(self)
+        self._files_listener: socket.socket | None = None
+        self._files_tasks: set[asyncio.Task] = set()
 
     # --- arranque -------------------------------------------------------------
 
@@ -262,6 +266,17 @@ class Daemon:
             srv = await asyncio.start_unix_server(handler, path=str(path), limit=MAX_LINE)
             os.chmod(path, mode)  # el control de acceso real es SO_PEERCRED
             self._servers.append(srv)
+        # files.sock no va con start_unix_server: el transporte leería por su cuenta y el descriptor
+        # que manda el cliente (SCM_RIGHTS) se perdería.
+        path = self.runtime_dir / "files.sock"
+        path.unlink(missing_ok=True)
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(str(path))
+        os.chmod(path, 0o666)  # el control de acceso real es SO_PEERCRED
+        listener.listen(16)
+        listener.setblocking(False)
+        self._files_listener = listener
+        self._files_tasks.add(asyncio.create_task(self._accept_files(listener)))
         log.info("sysbridged %s escuchando en :%d (servidor %s, huella %s…)",
                  __version__, self.port, self.store.server_id, self.fingerprint[:16])
 
@@ -269,9 +284,45 @@ class Daemon:
         await self.start()
         await asyncio.gather(*(s.serve_forever() for s in self._servers))
 
+    async def _accept_files(self, listener: socket.socket) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            try:
+                sock, _ = await loop.sock_accept(listener)
+            except OSError as e:
+                if listener.fileno() == -1:
+                    return
+                log.warning("files.sock: %s", e)
+                await asyncio.sleep(0.1)
+                continue
+            sock.setblocking(False)
+            task = asyncio.create_task(self._handle_files(sock))
+            self._files_tasks.add(task)
+            task.add_done_callback(self._files_tasks.discard)
+
+    async def _handle_files(self, sock: socket.socket) -> None:
+        if peer_uid(sock) not in self.agent_uids:
+            _r, writer = await asyncio.open_unix_connection(sock=sock)
+            conn = Connection(writer)
+            await conn.send({"type": "error", "code": "forbidden",
+                             "message": f"Solo el usuario {self.owner} puede usar SysBridge"})
+            conn.close()
+            return
+        try:
+            await self.files.handle_files_socket(sock)
+        except Exception:  # noqa: BLE001
+            log.exception("error en files.sock")
+
     async def close(self) -> None:
         for s in self._servers:
             s.close()
+        tasks = list(self._files_tasks)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.wait(tasks)
+        if self._files_listener is not None:
+            self._files_listener.close()
         for sess in list(self.sessions.values()):
             sess.conn.close()
         for a in list(self.agents):
@@ -319,6 +370,8 @@ class Daemon:
         log.info("permiso %s %s para %s", permission, "concedido" if allowed else "retirado", device_id)
         if permission == "notifications" and not allowed:
             await self.clear_notifications(device_id)
+        if permission == "files" and not allowed:
+            self.files.cancel_device(device_id, "forbidden")
         sess = self.sessions.get(device_id)
         if sess:  # surte efecto con la sesión abierta
             await sess.conn.send({"type": "permissions", "permissions": self.permissions(device_id)})
@@ -413,6 +466,7 @@ class Daemon:
         return True
 
     async def unpair(self, device_id: str) -> bool:
+        self.files.cancel_device(device_id, "cancelled")
         sess = self.sessions.get(device_id)
         if sess:
             await sess.conn.send({"type": "unpaired"})
@@ -496,6 +550,10 @@ class Daemon:
                     await self._session_established(sess)
                 elif t == "ping":
                     await sess.conn.send({"type": "pong", "t": msg.get("t")})
+                elif t == "file_data" and challenge is None:
+                    # Conexión de datos de una transferencia: vive lo que ella y no es una sesión.
+                    await self.files.data_connection(reader, sess.conn.writer, msg, sess.address)
+                    return
                 else:
                     await sess.conn.send({"type": "error", "code": "not_authenticated",
                                           "message": "Primero hello/auth"})
@@ -553,6 +611,8 @@ class Daemon:
             await self.clear_notifications(sess.device_id)
         elif t == "unpair":
             await self.unpair(sess.device_id)
+        elif t == "file_reject":
+            await self.files.phone_message(sess, msg)
         else:
             await sess.conn.send({"type": "error", "code": "unknown_type", "message": t})
 

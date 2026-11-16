@@ -75,6 +75,37 @@ async def pam_unlock(runtime: Path, user: str, timeout=5):
     return msgs
 
 
+async def files_request(runtime: Path, msg: dict, fd: int, *, nul=True):
+    """Pide algo por files.sock pasando el descriptor. Con `nul`, como la extensión (GJS): primero el
+    descriptor con un byte \\0 y después la línea; sin él, como la CLI: todo en un solo envío."""
+    loop = asyncio.get_running_loop()
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.setblocking(False)
+    try:
+        await loop.sock_connect(sock, str(runtime / "files.sock"))
+        line = (json.dumps(msg) + "\n").encode()
+        if nul:
+            socket.send_fds(sock, [b"\0"], [fd])
+            await loop.sock_sendall(sock, line)
+        else:
+            socket.send_fds(sock, [line], [fd])
+    except BaseException:
+        sock.close()
+        raise
+    return await asyncio.open_unix_connection(sock=sock)
+
+
+async def read_until(reader, type_, timeout=10) -> list[dict]:
+    msgs = []
+    while True:
+        line = await asyncio.wait_for(reader.readline(), timeout)
+        if not line:
+            raise ConnectionError(f"cerrado antes de {type_}: {msgs}")
+        msgs.append(json.loads(line))
+        if msgs[-1]["type"] == type_:
+            return msgs
+
+
 class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -85,12 +116,32 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
                              port=free_port(), bind="127.0.0.1", pam_uids={os.getuid()})
         await self.daemon.start()
         self.phones = []
+        self.fds = []
 
     async def asyncTearDown(self):
         for p in self.phones:
             await p.close()
         await self.daemon.close()
+        for fd in self.fds:
+            os.close(fd)
         self.tmp.cleanup()
+
+    def tmpfile(self, data: bytes, flags=os.O_RDONLY) -> int:
+        """Escribe un archivo temporal y lo abre; el descriptor se cierra al acabar la prueba."""
+        fd, path = tempfile.mkstemp(dir=self.tmp.name)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        fd = os.open(path, flags)
+        self.fds.append(fd)
+        return fd
+
+    async def send_file(self, data: bytes, **msg) -> list[dict]:
+        r, w = await files_request(self.runtime, {"type": "send_file", "name": "x.bin", **msg},
+                                   self.tmpfile(data))
+        try:
+            return await read_until(r, "send_file_result")
+        finally:
+            w.close()
 
     async def paired_phone(self, **kw) -> FakePhone:
         agent = await Agent.open(self.runtime)
@@ -408,6 +459,131 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         await phone.wait_event("unpaired")
         self.assertEqual(self.daemon.store.devices, {})
         agent.close()
+
+    # --- archivos ---
+
+    async def test_send_file_to_phone(self):
+        phone = await self.paired_phone()
+        data = os.urandom(600_000)
+        r, w = await files_request(self.runtime, {"type": "send_file", "name": "../informe.pdf"}, self.tmpfile(data))
+        msgs = await read_until(r, "send_file_result")
+        w.close()
+        self.assertTrue(msgs[-1]["ok"], msgs[-1])
+        self.assertTrue(any(m["type"] == "send_file_progress" for m in msgs))
+        self.assertTrue(all(m["size"] == len(data) for m in msgs[:-1]))
+        offer = await phone.wait_event("file_offer")
+        self.assertEqual((offer["name"], offer["size"], offer["mime"]), ("informe.pdf", len(data), "application/pdf"))
+        got = await phone.wait_event("_file_received")
+        self.assertEqual((got["name"], got["data"]), ("informe.pdf", data))
+        self.assertEqual(self.daemon.files.tokens, {})
+
+    async def test_send_empty_file(self):
+        phone = await self.paired_phone()
+        # Como la CLI: el descriptor va con la línea, sin el byte \0 delante.
+        r, w = await files_request(self.runtime, {"type": "send_file", "name": "vacio.txt"}, self.tmpfile(b""),
+                                   nul=False)
+        msgs = await read_until(r, "send_file_result")
+        w.close()
+        self.assertEqual(msgs[-1], {"type": "send_file_result", "ok": True})
+        got = await phone.wait_event("_file_received")
+        self.assertEqual((got["name"], got["data"]), ("vacio.txt", b""))
+
+    async def test_send_file_errors(self):
+        self.assertEqual((await self.send_file(b"x"))[-1],
+                         {"type": "send_file_result", "ok": False, "error": "not_connected"})
+        await self.paired_phone(capabilities=("ring",))  # app antigua
+        self.assertEqual((await self.send_file(b"x"))[-1]["error"], "unsupported")
+        phone = await self.paired_phone()
+        dev_id = phone.state["device_id"]
+        self.assertEqual((await self.send_file(b"x"))[-1]["error"], "ambiguous")
+        self.assertEqual((await self.send_file(b"x", device_id="otro"))[-1]["error"], "not_connected")
+        # Un directorio, un descriptor solo de escritura, un nombre que no es texto.
+        dir_fd = os.open(self.tmp.name, os.O_RDONLY)
+        self.fds.append(dir_fd)
+        for msg, fd in (({"name": "d"}, dir_fd), ({"name": "w"}, self.tmpfile(b"x", os.O_WRONLY)),
+                        ({"name": 5}, self.tmpfile(b"x"))):
+            r, w = await files_request(self.runtime, {"type": "send_file", "device_id": dev_id, **msg}, fd)
+            self.assertEqual((await read_until(r, "send_file_result"))[-1]["error"], "bad_args", msg)
+            w.close()
+        agent = await Agent.open(self.runtime)
+        await agent.send({"type": "set_permission", "device_id": dev_id, "permission": "files", "allowed": False})
+        self.assertTrue((await agent.wait("permission_result"))["ok"])
+        agent.close()
+        self.assertEqual((await self.send_file(b"x", device_id=dev_id))[-1]["error"], "forbidden")
+        r, w = await files_request(self.runtime, {"type": "nope"}, self.tmpfile(b"x"))
+        self.assertEqual((await read_until(r, "error"))[-1]["code"], "unknown_type")
+        w.close()
+        # Mismo control de acceso que agent.sock.
+        self.daemon.agent_uids = set()
+        r, w = await files_request(self.runtime, {"type": "send_file", "name": "x"}, self.tmpfile(b"x"), nul=False)
+        self.assertEqual((await read_until(r, "error"))[-1]["code"], "forbidden")
+        w.close()
+
+    async def test_send_file_phone_rejects(self):
+        phone = await self.paired_phone()
+        phone.reject_files = "no_space"
+        self.assertEqual((await self.send_file(b"x"))[-1], {"type": "send_file_result", "ok": False, "error": "no_space"})
+        phone.reject_files = None  # el móvil queda libre para el siguiente
+        self.assertTrue((await self.send_file(b"y"))[-1]["ok"])
+        self.assertEqual((await phone.wait_event("_file_received"))["data"], b"y")
+
+    async def test_send_file_token_expires(self):
+        phone = await self.paired_phone()
+        phone.stall_files = True
+        self.daemon.files.token_ttl = 0.3
+        self.assertEqual((await self.send_file(b"x"))[-1]["error"], "timeout")
+        offer = await phone.wait_event("file_offer")
+        self.assertEqual(self.daemon.files.tokens, {})
+        r, w = await phone.open_data(offer["id"], offer["token"])
+        self.assertEqual(json.loads(await asyncio.wait_for(r.readline(), 10))["code"], "bad_token")
+        w.close()
+
+    async def test_data_token_single_use(self):
+        phone = await self.paired_phone()
+        self.assertTrue((await self.send_file(b"hola"))[-1]["ok"])
+        offer = await phone.wait_event("file_offer")
+        await phone.wait_event("_file_received")
+        for token in (offer["token"], "inventado"):
+            r, w = await phone.open_data(offer["id"], token)
+            self.assertEqual(json.loads(await asyncio.wait_for(r.readline(), 10))["code"], "bad_token")
+            self.assertEqual(await asyncio.wait_for(r.read(), 10), b"")  # y la cierra
+            w.close()
+        self.assertEqual(len(self.daemon.failures.fails["127.0.0.1"]), 2)
+
+    async def phone_events_until(self, phone, type_) -> list[str]:
+        seen = []
+        while not seen or seen[-1] != type_:
+            seen.append((await asyncio.wait_for(phone.events.get(), 10))["type"])
+        return seen
+
+    async def test_send_cancelled_by_client(self):
+        phone = await self.paired_phone()
+        phone.pause_download_at = 1_000_000
+        r, w = await files_request(self.runtime, {"type": "send_file", "name": "grande.bin"},
+                                   self.tmpfile(os.urandom(20 * 1024 * 1024)))
+        progress = (await read_until(r, "send_file_progress"))[-1]
+        self.assertLess(progress["sent"], progress["size"])
+        w.close()  # Ctrl-C en la CLI
+        seen = await self.phone_events_until(phone, "_file_failed")
+        self.assertNotIn("_file_received", seen)
+        phone.pause_download_at = None
+        self.assertTrue((await self.send_file(b"0123456789", name="otro.txt"))[-1]["ok"])
+        got = await phone.wait_event("_file_received")
+        self.assertEqual((got["name"], got["data"]), ("otro.txt", b"0123456789"))
+
+    async def test_permission_revoked_mid_download(self):
+        phone = await self.paired_phone()
+        phone.pause_download_at = 1_000_000
+        r, w = await files_request(self.runtime, {"type": "send_file", "name": "grande.bin"},
+                                   self.tmpfile(os.urandom(20 * 1024 * 1024)))
+        await read_until(r, "send_file_progress")
+        agent = await Agent.open(self.runtime)
+        await agent.send({"type": "set_permission", "device_id": phone.state["device_id"], "permission": "files",
+                          "allowed": False})
+        self.assertEqual((await read_until(r, "send_file_result"))[-1]["error"], "forbidden")
+        w.close()
+        agent.close()
+        self.assertNotIn("_file_received", await self.phone_events_until(phone, "_file_failed"))
 
     # --- desbloqueo ---
 

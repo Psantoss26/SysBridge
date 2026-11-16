@@ -13,6 +13,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import select
 import ssl
 import sys
 import urllib.parse
@@ -60,6 +61,13 @@ class FakePhone:
         self.events: asyncio.Queue = asyncio.Queue()
         self._results: dict[str, asyncio.Future] = {}
         self._task = None
+        self.host = None
+        # Archivos que ofrece el PC: rechazarlos con este error, no abrir la conexión de datos, o dejar
+        # de leer tras n bytes (hasta que el PC corte).
+        self.reject_files: str | None = None
+        self.stall_files = False
+        self.pause_download_at: int | None = None
+        self._downloads: set[asyncio.Task] = set()
 
     # claves
     @property
@@ -83,25 +91,78 @@ class FakePhone:
         if not self.quiet:
             print("[móvil]", *a, flush=True)
 
-    async def connect(self, host: str | None = None):
+    async def _open(self, hosts, limit):
         srv = self.state["server"]
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE  # se fija la huella a mano, como hará la app
         last = None
-        for h in ([host] if host else srv["hosts"] + ["127.0.0.1"]):
+        for h in hosts:
             try:
-                self.reader, self.writer = await asyncio.wait_for(
-                    asyncio.open_connection(h, srv["port"], ssl=ctx, limit=8 * 1024 * 1024), 5)
+                reader, writer = await asyncio.wait_for(
+                    asyncio.open_connection(h, srv["port"], ssl=ctx, limit=limit), 5)
                 break
             except OSError as e:
                 last = e
         else:
             raise ConnectionError(f"no se pudo conectar: {last}")
-        der = self.writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
+        der = writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
         if hashlib.sha256(der).hexdigest() != srv["fingerprint"]:
-            self.writer.close()
+            writer.close()
             raise ConnectionError("¡la huella del certificado no coincide!")
+        return reader, writer, h
+
+    async def connect(self, host: str | None = None):
+        srv = self.state["server"]
+        self.reader, self.writer, self.host = await self._open(
+            [host] if host else srv["hosts"] + ["127.0.0.1"], 8 * 1024 * 1024)
+
+    async def open_data(self, id_: str, token: str):
+        """Abre una conexión de datos para la transferencia `id_` (al mismo PC que la sesión)."""
+        reader, writer, _ = await self._open([self.host], 64 * 1024)
+        writer.write((json.dumps({"type": "file_data", "id": id_, "token": token}) + "\n").encode())
+        await writer.drain()
+        return reader, writer
+
+    async def _download(self, offer):
+        """Baja lo que ofrece el PC, comprueba la huella y contesta; deja `_file_received` o `_file_failed`."""
+        writer = None
+        try:
+            reader, writer = await self.open_data(offer["id"], offer["token"])
+            data, size, pause = bytearray(), offer["size"], self.pause_download_at
+            while len(data) < size:
+                if pause is not None and len(data) >= pause:
+                    await self._wait_cut(writer)
+                    raise ConnectionError("el PC cortó la descarga")
+                want = size - len(data) if pause is None else min(size, pause) - len(data)
+                chunk = await reader.read(min(want, 256 * 1024))
+                if not chunk:
+                    raise ConnectionError("cerrada a mitad")
+                data += chunk
+            end = json.loads(await asyncio.wait_for(reader.readline(), 30))
+            ok = end.get("type") == "file_end" and end.get("sha256") == hashlib.sha256(data).hexdigest()
+            writer.write((json.dumps({"type": "file_result", "ok": ok, **({} if ok else {"error": "bad_hash"})})
+                          + "\n").encode())
+            await writer.drain()
+            if not ok:
+                raise ConnectionError(f"huella distinta: {end}")
+            self.log(f"archivo recibido: {offer['name']} ({size} bytes)")
+            await self.events.put({"type": "_file_received", "id": offer["id"], "name": offer["name"],
+                                   "data": bytes(data)})
+        except (ConnectionError, OSError, asyncio.TimeoutError, json.JSONDecodeError, ssl.SSLError) as e:
+            self.log("descarga fallida:", e)
+            await self.events.put({"type": "_file_failed", "id": offer["id"]})
+        finally:
+            if writer is not None:
+                writer.close()
+
+    @staticmethod
+    async def _wait_cut(writer):
+        """Sin leer (el transporte deja de recibir), espera a que el PC cierre o corte la conexión."""
+        poll = select.poll()
+        poll.register(writer.get_extra_info("socket").fileno(), select.POLLERR | select.POLLHUP | select.POLLRDHUP)
+        while not poll.poll(0):
+            await asyncio.sleep(0.05)
 
     async def send(self, msg):
         self.writer.write((json.dumps(msg) + "\n").encode())
@@ -179,6 +240,13 @@ class FakePhone:
                 elif t == "permissions":
                     self.log("permisos:", msg["permissions"])
                 await self.events.put(msg)
+                if t == "file_offer" and "files" in self.capabilities:
+                    if self.reject_files:
+                        await self.send({"type": "file_reject", "id": msg["id"], "error": self.reject_files})
+                    elif not self.stall_files:
+                        task = asyncio.create_task(self._download(msg))
+                        self._downloads.add(task)
+                        task.add_done_callback(self._downloads.discard)
         except (ConnectionError, asyncio.IncompleteReadError, OSError) as e:
             self.log("desconectado:", e)
             await self.events.put({"type": "_closed"})
@@ -199,6 +267,8 @@ class FakePhone:
     async def close(self):
         if self._task:
             self._task.cancel()
+        for task in list(self._downloads):
+            task.cancel()
         if self.writer:
             self.writer.close()
 

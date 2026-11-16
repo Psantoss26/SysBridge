@@ -6,6 +6,7 @@ Every message has a `type`. Requests that expect a reply carry an `id` (string) 
 ```
  phone ──TLS :52525──▶ sysbridged (system service, user `sysbridge`)
                           ├── /run/sysbridge/agent.sock ◀── GNOME extension, `sysbridge` CLI (owner uid only)
+                          ├── /run/sysbridge/files.sock ◀── same clients, to send a file (owner uid only)
                           └── /run/sysbridge/pam.sock   ◀── sysbridge-pam-auth (uid 0 only, run by pam_exec)
 ```
 
@@ -45,18 +46,18 @@ After `pair_ok` the phone continues on the same connection with `hello`.
 ### Session
 
 ```
-→ {"type":"hello","device_id":"…","app_version":"0.1.0","capabilities":["ring","share","notifications"]}
+→ {"type":"hello","device_id":"…","app_version":"0.1.0","capabilities":["ring","share","notifications","files"]}
 ← {"type":"challenge","nonce":"<base64 32 bytes>","server_id":"…"}
 → {"type":"auth","signature":"<base64 DER ECDSA-SHA256>"}
      signed bytes: "sysbridge-auth-v1\n<server_id>\n<device_id>\n<nonce>"
 ← {"type":"welcome","server":{…static info…},"unlock_enabled":true|false,
-    "capabilities":["metrics","commands","unlock","ring","share","permissions","dedup","notifications"],
-    "permissions":{"power":true,"media":true,"share":true,"find":true,"notifications":true}}
+    "capabilities":["metrics","commands","unlock","ring","share","permissions","dedup","notifications","files"],
+    "permissions":{"power":true,"media":true,"share":true,"find":true,"files":true,"notifications":true}}
    or {"type":"error","code":"unknown_device|bad_signature"} and close
 ```
 
-`capabilities` in `hello` lists what the phone handles when the PC asks (`ring`, `share`); the PC
-only sends `share` to phones that declare it. A missing list means an older app. In `welcome` it
+`capabilities` in `hello` lists what the phone handles when the PC asks (`ring`, `share`, `files`); the PC
+only sends `share` and `file_offer` to phones that declare them. A missing list means an older app. In `welcome` it
 lists what the PC supports. An app talking to an older daemon gets no `capabilities` and no
 `permissions`, and should treat everything as allowed.
 
@@ -79,6 +80,7 @@ Phone → PC
 | `notification` | `key`, `app`, `app_name`, `title`, `text`, `time`, `category?`, `icon?` (PNG base64, ≤ 64 KiB), `actions: [{index, title, reply}]`, `silent`, `ongoing` | a notification posted (or updated) on the phone; `silent` = show it without banner or sound |
 | `notification_removed` | `key` | gone from the phone |
 | `notifications_reset` | | the phone is about to send all its active notifications again (sent when the listener connects) |
+| `file_reject` | `id`, `error` | the phone will not take the offered file (`no_space`, `cancelled`…; `[a-z_]{1,32}`, anything else counts as `cancelled`); see *File transfers* |
 
 Commands (run in the user session by the extension): `lock`, `suspend`, `notify {title, body}`,
 `open_url {url}` (http/https only), `clipboard_set {text}`, `media {key: play_pause|next|previous}`,
@@ -96,6 +98,7 @@ was not run).
 | `media` | `media`, `volume` |
 | `share` | `notify`, `open_url`, `clipboard_set` |
 | `find` | `find_pc` |
+| `files` | none: while withdrawn the PC neither sends nor accepts files with that phone, and cuts a transfer in progress |
 | `notifications` | none: while withdrawn the PC drops that phone's notifications and hides the ones shown |
 
 The PC checks them before passing the command on, and pushes a `permissions` message when they
@@ -121,6 +124,7 @@ PC → phone
 | `unpaired` | | the PC forgot this phone |
 | `notification_action` | `key`, `action` (the `index`), `reply?` | run that action of the notification; `reply` (≤ 4000 chars) only for actions with `reply: true` |
 | `notification_dismiss` | `key` | the user closed it on the PC: cancel it on the phone |
+| `file_offer` | `id`, `name`, `size`, `mime`, `token` | the PC wants to send a file; see *File transfers* |
 
 **Notifications.** The app sends them only after the user grants notification access in Android
 settings, and skips its own, ongoing ones (except calls), group summaries, local-only, media and
@@ -136,6 +140,37 @@ its notifications.
    signed bytes: "sysbridge-unlock-v1\n<server_id>\n<device_id>\n<id>\n<nonce>\n<user>"
 → {"type":"unlock_response","id":"…","denied":true}
 ```
+
+### File transfers
+
+The bytes never go through the session: each transfer uses a second TLS connection to the same port,
+opened by the phone with a single-use token agreed on the session. One transfer at a time per phone;
+the others wait their turn. Files of up to 64 GiB.
+
+**PC → phone.**
+
+```
+← {"type":"file_offer","id":"<16 hex>","name":"informe.pdf","size":600000,"mime":"application/pdf","token":"<43 chars>"}
+→ {"type":"file_reject","id":"…","error":"no_space"}     (on the session, instead of downloading)
+```
+
+`name` is already clean: no path, no control or format characters, no leading dots or spaces,
+at most 200 UTF-8 bytes (the extension is kept when the name is cut), `archivo` if nothing is left.
+`mime` comes from the extension (`application/octet-stream` when unknown). To accept, the phone opens
+the data connection within 60 s and sends, as its first and only line:
+
+```
+→ {"type":"file_data","id":"…","token":"…"}
+← <size raw bytes>
+← {"type":"file_end","sha256":"<hex>"}
+→ {"type":"file_result","ok":true}   or   {"type":"file_result","ok":false,"error":"bad_hash|no_space|…"}
+```
+
+then the PC closes. A token that is unknown, already used or expired gets
+`{"type":"error","code":"bad_token"}` and the connection is closed; it counts as a failed attempt
+for the rate limit, like a bad signature. If the transfer is cancelled (the sender gives up, the
+permission is withdrawn, the phone is forgotten) or the phone stops reading for 30 s, the PC resets
+the data connection (TCP RST) without `file_end`: the phone must discard what it got.
 
 ## Agent socket (`/run/sysbridge/agent.sock`)
 
@@ -168,6 +203,30 @@ charging thresholds, and plugging in re-arms the low one.
 
 Only agents that said `hello {role:"extension"}` receive `command` and the notification messages; on
 that `hello` the daemon sends every notification it holds, with `silent: true`.
+
+## Files socket (`/run/sysbridge/files.sock`)
+
+Same access rule as `agent.sock` (owner uid and root; anyone else gets `error forbidden`). The
+daemon cannot open the user's files, so the client opens the file and passes the descriptor
+(SCM_RIGHTS). One request per connection: the descriptor, either with the request line or just
+before it with a single `\0` byte (what `Gio.UnixConnection.send_fd` does), and then
+
+```
+→ {"type":"send_file","name":"informe.pdf","device_id":"…"}       (device_id optional)
+← {"type":"send_file_progress","sent":262144,"size":600000}         (at most every 0.5 s or 1 %)
+← {"type":"send_file_result","ok":true}   or   {"type":"send_file_result","ok":false,"error":"…"}
+```
+
+The descriptor must be a regular file open for reading; the daemon reads it with `pread`, from
+offset 0, and closes it when done. `name` is only what the phone sees (it is cleaned as above).
+Errors: `bad_args` (no descriptor, not a regular readable file, larger than 64 GiB, `name` not a
+string), `not_connected` (no such phone connected, or it went away), `ambiguous` (several phones
+connected and no `device_id`), `unsupported` (the phone did not declare `files`), `forbidden` (the
+`files` permission is withdrawn), `timeout` (the phone did not open the data connection in time, or
+stopped reading), `read_failed` (the file shrank or could not be read), `cancelled`, or the `error`
+the phone sent (`no_space`, `bad_hash`…). Another `type` gets `error unknown_type`.
+
+Closing the connection (or shutting down its write side) before the result cancels the transfer.
 
 ## PAM socket (`/run/sysbridge/pam.sock`)
 
