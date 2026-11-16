@@ -14,6 +14,28 @@ function escribir(file, texto) {
     file.replace_contents(new TextEncoder().encode(texto), null, false, Gio.FileCreateFlags.NONE, null);
 }
 
+// Un .part como el de la extensión: privado (0600) mientras se escribe.
+function parteNueva(file, texto) {
+    const stream = file.create(Gio.FileCreateFlags.PRIVATE, null);
+    stream.write_all(new TextEncoder().encode(texto), null);
+    stream.close(null);
+}
+
+function modo(file) {
+    return file.query_info('unix::mode', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null)
+        .get_attribute_uint32('unix::mode') & 0o777;
+}
+
+function nombresEn(dir) {
+    const nombres = [];
+    const it = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+    let info;
+    while ((info = it.next_file(null)) !== null)
+        nombres.push(info.get_name());
+    it.close(null);
+    return nombres.sort();
+}
+
 function leer(file) {
     const [, bytes] = file.load_contents(null);
     return new TextDecoder().decode(bytes);
@@ -42,8 +64,8 @@ try {
         escribir(dir.get_child('foto.jpg'), 'viejo');
         const p1 = dir.get_child('.sysbridge-1.part');
         const p2 = dir.get_child('.sysbridge-2.part');
-        escribir(p1, 'nuevo1');
-        escribir(p2, 'nuevo2');
+        parteNueva(p1, 'nuevo1');
+        parteNueva(p2, 'nuevo2');
 
         const f1 = moveToFreeName(p1, dir, 'foto.jpg');
         const f2 = moveToFreeName(p2, dir, 'foto.jpg');
@@ -54,13 +76,36 @@ try {
         igual(leer(dir.get_child('foto.jpg')), 'viejo', 'foto.jpg no se pisa');
         igual(p1.query_exists(null) || p2.query_exists(null), false, 'no queda ningún .part');
 
-        const nombres = [];
-        const it = dir.enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
-        let info;
-        while ((info = it.next_file(null)) !== null)
-            nombres.push(info.get_name());
-        it.close(null);
-        igual(nombres.filter(n => n.endsWith('.part')), [], 'ningún .part en el directorio');
+        igual(nombresEn(dir), ['foto (1).jpg', 'foto (2).jpg', 'foto.jpg'], 'ni .part ni marcadores sueltos');
+
+        // El recibido queda con el modo de un archivo nuevo (0666 menos la umask), no con el 0600 del .part.
+        const nuevo = dir.get_child('nuevo-de-referencia');
+        nuevo.create(Gio.FileCreateFlags.NONE, null).close(null);
+        const esperado = modo(nuevo);
+        nuevo.delete(null);
+        igual(modo(f1).toString(8), esperado.toString(8), 'modo de foto (1).jpg');
+        igual(modo(f2).toString(8), esperado.toString(8), 'modo de foto (2).jpg');
+
+        // Con «doc.txt» y «doc (1).txt» ya ocupados, va a «doc (2).txt» sin tocar los otros.
+        escribir(dir.get_child('doc.txt'), 'a');
+        escribir(dir.get_child('doc (1).txt'), 'b');
+        const p3 = dir.get_child('.sysbridge-3.part');
+        parteNueva(p3, 'c');
+        igual(moveToFreeName(p3, dir, 'doc.txt').get_basename(), 'doc (2).txt', 'doc.txt ocupado dos veces');
+        igual([leer(dir.get_child('doc.txt')), leer(dir.get_child('doc (1).txt')), leer(dir.get_child('doc (2).txt'))],
+            ['a', 'b', 'c'], 'contenidos de doc*.txt');
+
+        // Un nombre que saldría de la carpeta, o vacío, pasa a «archivo».
+        const raros = ['..', '/x', '', '.', 'a/b'];
+        raros.forEach((raro, i) => {
+            const p = dir.get_child(`.sysbridge-r${i}.part`);
+            parteNueva(p, `raro${i}`);
+            const f = moveToFreeName(p, dir, raro);
+            igual(f.get_parent().equal(dir), true, `${JSON.stringify(raro)} se queda en la carpeta`);
+            igual(f.get_basename(), candidateName('archivo', i), `${JSON.stringify(raro)} pasa a archivo`);
+            igual(leer(f), `raro${i}`, `contenido de ${f.get_basename()}`);
+        });
+        igual(nombresEn(dir).filter(n => n.endsWith('.part')), [], 'ningún .part al final');
     } finally {
         borrarTodo(dir);
     }

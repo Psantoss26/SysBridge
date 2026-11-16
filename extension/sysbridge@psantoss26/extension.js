@@ -413,7 +413,7 @@ export default class SysBridgeExtension extends Extension {
         if (result.ok)
             this._notifyReceived(msg.device, result.file);
         else if (result.error === 'save_failed')
-            Main.notify('SysBridge', `No se pudo guardar ${msg.name} en Descargas`);
+            Main.notify('SysBridge', `No se pudo guardar ${msg.name} con su nombre: ha quedado en ${result.part.get_path()}`);
         else
             log(`SysBridge: no se recibió ${msg.name}: ${result.error}`);
     }

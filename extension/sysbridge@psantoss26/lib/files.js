@@ -133,7 +133,8 @@ async function openRequest(stream, msg, cancellable) {
     return conn;
 }
 
-// Lee líneas JSON hasta una que cumpla `isLast`; null si el servicio cierra antes.
+// Lee líneas JSON hasta una que cumpla `isLast`; null si el servicio cierra antes. Con `cancellable`
+// se deja de leer al cancelar; sin él se lee hasta que el servicio conteste o cierre.
 async function readUntil(conn, cancellable, isLast) {
     const input = new Gio.DataInputStream({base_stream: conn.get_input_stream(), close_base_stream: false});
     for (;;) {
@@ -167,8 +168,13 @@ function deleteQuietly(file) {
 
 // Tras `file_incoming`: crea Descargas/.sysbridge-<id>.part, pasa su descriptor al servicio y espera
 // `file_done`. Si salió bien, lo mueve al nombre final libre y devuelve {ok: true, file}; si no, borra
-// el .part y devuelve {ok: false, error}. Sin espacio (o sin poder crear el archivo) contesta
-// `file_reject` por `client` (agent.sock) en vez de pasar el descriptor.
+// el .part y devuelve {ok: false, error}. Si llegó entero pero no se pudo renombrar, el .part se queda
+// y devuelve {ok: false, error: 'save_failed', part}. Sin espacio (o sin poder crear el archivo)
+// contesta `file_reject` por `client` (agent.sock) en vez de pasar el descriptor.
+//
+// Cancelar (cancelTransfers) mientras se espera `file_done` no deja de leer: cierra el lado de
+// escritura de la conexión, el servicio ve el EOF y decide. Si ya había acabado manda `file_done` ok y
+// el archivo se guarda; si no, cancela y cierra, y el .part se borra.
 export async function receiveFile(msg, client) {
     const tid = msg.transfer_id;
     if (typeof tid !== 'string' || !TRANSFER_ID_RE.test(tid))
@@ -207,13 +213,26 @@ export async function receiveFile(msg, client) {
             return reject(cancellable.is_cancelled() ? 'cancelled' : 'write_failed');
         }
 
+        let cancelId = 0;
         try {
             conn = await openRequest(stream, {type: 'receive_file', transfer_id: tid}, cancellable);
-            done = await readUntil(conn, cancellable,
+            const shutdownWrite = () => {
+                try {
+                    conn.get_socket().shutdown(false, true);
+                } catch (e) {
+                    // ya cerrada
+                }
+            };
+            // g_cancellable_connect: si ya estaba cancelado, llama a shutdownWrite en el acto.
+            cancelId = cancellable.connect(shutdownWrite);
+            done = await readUntil(conn, null,
                 m => (m.type === 'file_done' && m.transfer_id === tid) || m.type === 'error');
         } catch (e) {
             if (!cancellable.is_cancelled())
                 logError(e, 'SysBridge: se perdió la conexión con files.sock');
+        } finally {
+            if (cancelId)
+                cancellable.disconnect(cancelId);
         }
         if (done?.type !== 'file_done') {
             // Si el servicio aún espera el descriptor, que no espere en balde.
@@ -222,13 +241,13 @@ export async function receiveFile(msg, client) {
         if (!done.ok)
             return {ok: false, error: done.error ?? 'cancelled'};
 
+        const received = part;
+        part = null; // llegó entero: pase lo que pase, no se borra
         try {
-            const file = moveToFreeName(part, dir, msg.name);
-            part = null;
-            return {ok: true, file};
+            return {ok: true, file: moveToFreeName(received, dir, msg.name)};
         } catch (e) {
             logError(e, 'SysBridge: no se pudo dar nombre al archivo recibido');
-            return {ok: false, error: 'save_failed'};
+            return {ok: false, error: 'save_failed', part: received};
         }
     } finally {
         pending.delete(cancellable);
