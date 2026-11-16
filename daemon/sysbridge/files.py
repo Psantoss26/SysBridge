@@ -92,6 +92,20 @@ async def send_line(writer: asyncio.StreamWriter, msg: dict) -> bool:
         return False
 
 
+async def wait_quietly(aw: asyncio.Future) -> None:
+    """Espera a que acabe `aw` aunque cancelen a quien espera (p. ej. una segunda cancelación). Hace
+    falta antes de cerrar un descriptor que un hilo aún puede estar usando. Si hubo cancelación
+    mientras, se relanza al final."""
+    cancelled = False
+    while not aw.done():
+        try:
+            await asyncio.wait({aw})
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError
+
+
 async def drain_until_eof(reader: asyncio.StreamReader) -> None:
     """Lee hasta que el otro extremo cierre, sin guardar nada."""
     try:
@@ -117,10 +131,11 @@ class Transfer:
     error: str | None = None
 
     def cancel(self, error: str) -> None:
+        # Solo la primera: otra cancelación interrumpiría la espera del hilo en el finally.
         if self.error is None:
             self.error = error
-        if self.task is not None:
-            self.task.cancel()
+            if self.task is not None:
+                self.task.cancel()
 
 
 class Transfers:
@@ -143,7 +158,12 @@ class Transfers:
         try:
             try:
                 msg, fd = await asyncio.wait_for(self._read_request(sock), REQUEST_TIMEOUT)
-            except (asyncio.TimeoutError, ProtocolError, OSError):
+            except (asyncio.TimeoutError, ProtocolError) as e:  # TimeoutError es un OSError: va antes
+                _r, writer = await asyncio.open_unix_connection(sock=sock)
+                code = "timeout" if isinstance(e, asyncio.TimeoutError) else "bad_args"
+                await send_line(writer, {"type": "error", "code": code, "message": "Petición no válida"})
+                return
+            except OSError:
                 return
             reader, writer = await asyncio.open_unix_connection(sock=sock)
             if msg["type"] != "send_file":
@@ -177,8 +197,11 @@ class Transfers:
         finally:
             for task in (work, hangup):
                 if task is not None and not task.done():
-                    task.cancel()
-                    await asyncio.wait({task})  # el envío lee del descriptor: que acabe antes de cerrarlo
+                    if task is work:
+                        transfer.cancel("cancelled")
+                    else:
+                        task.cancel()
+                    await wait_quietly(task)  # el envío lee del descriptor: que acabe antes de cerrarlo
             if fd is not None:
                 os.close(fd)
             if writer is not None:
@@ -314,7 +337,7 @@ class Transfers:
             return "not_connected"
         finally:
             if read is not None and not read.done():
-                await asyncio.wait({read})
+                await wait_quietly(read)
         if reply is None:
             return "not_connected"
         if reply["type"] == "file_result" and reply.get("ok") is True:

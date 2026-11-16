@@ -11,8 +11,11 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "daemon"))
@@ -89,6 +92,22 @@ async def files_request(runtime: Path, msg: dict, fd: int, *, nul=True):
             await loop.sock_sendall(sock, line)
         else:
             socket.send_fds(sock, [line], [fd])
+    except BaseException:
+        sock.close()
+        raise
+    return await asyncio.open_unix_connection(sock=sock)
+
+
+async def files_raw(runtime: Path, data: bytes, *, shut=False):
+    """Manda bytes tal cual por files.sock (sin descriptor); con `shut`, cierra después el lado de escritura."""
+    loop = asyncio.get_running_loop()
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.setblocking(False)
+    try:
+        await loop.sock_connect(sock, str(runtime / "files.sock"))
+        await loop.sock_sendall(sock, data)
+        if shut:
+            sock.shutdown(socket.SHUT_WR)
     except BaseException:
         sock.close()
         raise
@@ -584,6 +603,57 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         w.close()
         agent.close()
         self.assertNotIn("_file_received", await self.phone_events_until(phone, "_file_failed"))
+
+    async def test_files_socket_bad_request(self):
+        for data, shut in ((b"esto no es JSON\n", False), (b'{"name": "x"}\n', False), (b'["send_file"]\n', False),
+                           (b'{"type": "send_file"}', True)):  # el último, sin salto de línea
+            r, w = await files_raw(self.runtime, data, shut=shut)
+            self.assertEqual((await read_until(r, "error"))[-1]["code"], "bad_args", data)
+            w.close()
+
+    async def test_send_cancelled_twice_waits_for_read(self):
+        # El cliente se va y después se retira el permiso: la segunda cancelación no debe cerrar el
+        # descriptor mientras el hilo de pread sigue leyendo.
+        phone = await self.paired_phone()
+        real, errors = os.pread, []
+        slow, finished = threading.Event(), threading.Event()
+
+        def pread(fd, n, offset):
+            try:
+                if offset:
+                    slow.set()
+                    time.sleep(1)
+                return real(fd, n, offset)
+            except OSError as e:
+                errors.append(e)
+                raise
+            finally:
+                if offset:
+                    finished.set()
+
+        with mock.patch("os.pread", pread):
+            r, w = await files_request(self.runtime, {"type": "send_file", "name": "grande.bin"},
+                                       self.tmpfile(os.urandom(2 * 1024 * 1024)))
+            self.assertTrue(await asyncio.to_thread(slow.wait, 10))
+            w.close()
+            # Que la primera cancelación llegue y el envío quede esperando al hilo en su finally.
+            t = self.daemon.files.active[phone.state["device_id"]]
+            while t.error is None:
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.1)
+            agent = await Agent.open(self.runtime)
+            await agent.send({"type": "set_permission", "device_id": phone.state["device_id"],
+                              "permission": "files", "allowed": False})
+            await agent.wait("permission_result")
+            self.assertTrue(await asyncio.to_thread(finished.wait, 10))
+            await self.phone_events_until(phone, "_file_failed")
+        self.assertEqual(errors, [])
+        await agent.send({"type": "set_permission", "device_id": phone.state["device_id"],
+                          "permission": "files", "allowed": True})
+        await agent.wait("permission_result")
+        agent.close()
+        self.assertTrue((await self.send_file(b"sigue", name="otro.txt"))[-1]["ok"])
+        self.assertEqual((await phone.wait_event("_file_received"))["data"], b"sigue")
 
     # --- desbloqueo ---
 

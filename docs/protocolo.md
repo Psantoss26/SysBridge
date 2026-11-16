@@ -224,7 +224,9 @@ string), `not_connected` (no such phone connected, or it went away), `ambiguous`
 connected and no `device_id`), `unsupported` (the phone did not declare `files`), `forbidden` (the
 `files` permission is withdrawn), `timeout` (the phone did not open the data connection in time, or
 stopped reading), `read_failed` (the file shrank or could not be read), `cancelled`, or the `error`
-the phone sent (`no_space`, `bad_hash`…). Another `type` gets `error unknown_type`.
+the phone sent (`no_space`, `bad_hash`…). Another `type` gets `error unknown_type`; a request that
+is not a JSON object with a `type` (or that ends without a newline) gets `error bad_args`, and one
+that does not arrive within 10 s gets `error timeout`. The connection is closed after any `error`.
 
 Closing the connection (or shutting down its write side) before the result cancels the transfer.
 
