@@ -2,7 +2,7 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
-const RUNTIME_DIR = GLib.getenv('SYSBRIDGE_RUNTIME_DIR') || '/run/sysbridge';
+export const RUNTIME_DIR = GLib.getenv('SYSBRIDGE_RUNTIME_DIR') || '/run/sysbridge';
 const RECONNECT_SECONDS = 5;
 
 export class SysBridgeClient {

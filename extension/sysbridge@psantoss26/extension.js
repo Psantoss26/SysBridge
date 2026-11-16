@@ -8,12 +8,14 @@ import Clutter from 'gi://Clutter';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {SysBridgeClient} from './lib/client.js';
 import {runCommand, cancelPending} from './lib/commands.js';
+import {cancelTransfers, receiveFile, sendFile} from './lib/files.js';
 import {PhoneNotifications} from './lib/notifications.js';
 
 const PHONE_ICON = new Gio.ThemedIcon({names: ['phone-symbolic', 'smartphone-symbolic']});
@@ -27,7 +29,11 @@ const PERMISSIONS = [
     ['share', 'Enlaces, texto y avisos'],
     ['find', 'Hacer sonar el PC'],
     ['notifications', 'Mostrar sus notificaciones'],
+    ['files', 'Enviar y recibir archivos'],
 ];
+
+// Con estos errores, los demás archivos de la tanda fallarían igual: se para y se avisa una vez.
+const SEND_STOP_ERRORS = new Set(['not_connected', 'unsupported', 'forbidden', 'no_service']);
 
 const SHARE_ERRORS = {
     not_connected: 'El móvil no está conectado',
@@ -52,6 +58,25 @@ function ago(ts) {
     if (s < 86400)
         return `hace ${Math.round(s / 3600)} h`;
     return `hace ${Math.round(s / 86400)} días`;
+}
+
+// Abre la carpeta con el archivo seleccionado (Archivos, o el gestor que implemente FileManager1);
+// si no hay ninguno, al menos la carpeta.
+function showInFolder(file) {
+    Gio.DBus.session.call('org.freedesktop.FileManager1', '/org/freedesktop/FileManager1',
+        'org.freedesktop.FileManager1', 'ShowItems', new GLib.Variant('(ass)', [[file.get_uri()], '']),
+        null, Gio.DBusCallFlags.NONE, -1, null, (bus, res) => {
+            try {
+                bus.call_finish(res);
+            } catch (e) {
+                try {
+                    Gio.AppInfo.launch_default_for_uri(file.get_parent().get_uri(),
+                        global.create_app_launch_context(0, -1));
+                } catch (e2) {
+                    logError(e2, 'SysBridge: no se pudo abrir la carpeta');
+                }
+            }
+        });
 }
 
 // --- diálogo del QR ------------------------------------------------------------
@@ -217,6 +242,8 @@ class Indicator extends PanelMenu.Button {
                     this._ext.client.send({type: 'ring', device_id: d.id}));
                 if (d.capabilities?.includes('share'))
                     sub.menu.addAction('Enviar el portapapeles al móvil', () => this._ext.shareClipboard(d.id));
+                if (d.capabilities?.includes('files'))
+                    sub.menu.addAction('Enviar archivos…', () => this._ext.chooseFiles(d.id));
             }
 
             sub.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Qué puede hacer en este PC'));
@@ -249,6 +276,7 @@ export default class SysBridgeExtension extends Extension {
         this._focusWindow = null;
         this._titleId = 0;
         this._activityId = 0;
+        this._chooser = null;
 
         this.client = new SysBridgeClient({
             onMessage: msg => this._onMessage(msg),
@@ -288,6 +316,9 @@ export default class SysBridgeExtension extends Extension {
             this._activityId = 0;
         }
         cancelPending();
+        this._chooser?.force_exit();
+        this._chooser = null;
+        cancelTransfers();
         this._notifications.destroy();
         this._notifications = null;
         this._dialog?.close();
@@ -321,6 +352,86 @@ export default class SysBridgeExtension extends Extension {
                 kind: url ? 'url' : 'text', content: url ? text.trim() : text,
             });
         });
+    }
+
+    // --- archivos ---
+
+    // «Enviar archivos…»: zenity elige (desde Shell no hay selector propio) y se mandan uno tras otro.
+    chooseFiles(deviceId) {
+        if (this._chooser)
+            return;
+        let proc;
+        try {
+            proc = Gio.Subprocess.new(
+                ['zenity', '--file-selection', '--multiple', '--separator=\n', '--title=Enviar al móvil'],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+        } catch (e) {
+            Main.notify('SysBridge', 'Para elegir archivos hace falta zenity (sudo apt install zenity)');
+            return;
+        }
+        this._chooser = proc;
+        proc.communicate_utf8_async(null, null, (p, res) => {
+            if (this._chooser === p)
+                this._chooser = null;
+            let out;
+            try {
+                [, out] = p.communicate_utf8_finish(res);
+            } catch (e) {
+                logError(e, 'SysBridge: zenity');
+                return;
+            }
+            // Cancelado (o la extensión ya no está).
+            if (!this.client || !p.get_successful())
+                return;
+            const paths = (out ?? '').split('\n').filter(path => path !== '');
+            this._sendFiles(paths, deviceId).catch(e => logError(e, 'SysBridge: envío de archivos'));
+        });
+    }
+
+    async _sendFiles(paths, deviceId) {
+        let sent = 0;
+        for (const path of paths) {
+            const result = await sendFile(path, deviceId);
+            if (!this.client)
+                return; // desactivada a mitad
+            if (result.ok) {
+                sent++;
+                continue;
+            }
+            Main.notify('SysBridge', `${GLib.path_get_basename(path)}: ${result.message}`);
+            if (SEND_STOP_ERRORS.has(result.error))
+                break;
+        }
+        if (sent > 0)
+            Main.notify('SysBridge', `Enviado al móvil: ${sent} ${sent === 1 ? 'archivo' : 'archivos'}`);
+    }
+
+    async _receiveFile(msg) {
+        const result = await receiveFile(msg, this.client);
+        if (!this.client)
+            return;
+        if (result.ok)
+            this._notifyReceived(msg.device, result.file);
+        else if (result.error === 'save_failed')
+            Main.notify('SysBridge', `No se pudo guardar ${msg.name} en Descargas`);
+        else
+            log(`SysBridge: no se recibió ${msg.name}: ${result.error}`);
+    }
+
+    _notifyReceived(device, file) {
+        const source = MessageTray.getSystemSource();
+        const n = new MessageTray.Notification({
+            source, title: device ? `Recibido de ${device}` : 'Recibido del móvil', body: file.get_basename(),
+        });
+        n.addAction('Abrir', () => {
+            try {
+                Gio.AppInfo.launch_default_for_uri(file.get_uri(), global.create_app_launch_context(0, -1));
+            } catch (e) {
+                Main.notify('SysBridge', `No hay ninguna aplicación para abrir ${file.get_basename()}`);
+            }
+        });
+        n.addAction('Mostrar en la carpeta', () => showInFolder(file));
+        source.addNotification(n);
     }
 
     // En la pantalla de bloqueo no se enseña nada; el cliente sigue vivo para las órdenes.
@@ -378,6 +489,9 @@ export default class SysBridgeExtension extends Extension {
             break;
         case 'notification_result':
             this._notifications?.result(msg);
+            break;
+        case 'file_incoming':
+            this._receiveFile(msg).catch(e => logError(e, 'SysBridge: recepción de archivo'));
             break;
         case 'unlock':
             if (msg.state === 'denied' && !Main.sessionMode.isLocked)
