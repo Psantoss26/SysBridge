@@ -1,0 +1,12 @@
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- Anuncia enlaced en la red local para que la app lo encuentre sin escribir la IP. -->
+<service-group>
+  <name replace-wildcards="yes">Enlace en %h</name>
+  <service>
+    <type>_enlace._tcp</type>
+    <port>52525</port>
+    <txt-record>v=1</txt-record>
+    <txt-record>id=@SERVER_ID@</txt-record>
+  </service>
+</service-group>

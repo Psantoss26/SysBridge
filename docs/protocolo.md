@@ -1,0 +1,182 @@
+# Enlace protocol (v1)
+
+Three channels, all newline-delimited JSON (one object per line, UTF-8, max 8 MiB per line).
+Every message has a `type`. Requests that expect a reply carry an `id` (string) that the reply echoes.
+
+```
+ phone ──TLS :52525──▶ enlaced (system service, user `enlace`)
+                          ├── /run/enlace/agent.sock ◀── GNOME extension, `enlace` CLI (owner uid only)
+                          └── /run/enlace/pam.sock   ◀── enlace-pam-auth (uid 0 only, run by pam_exec)
+```
+
+## Phone ↔ PC (TLS)
+
+**Transport.** TLS 1.2+ over TCP, port 52525 by default. The PC uses a self-signed EC P-256
+certificate; the phone does not check the CA chain or hostname, it **pins the SHA-256 of the
+certificate DER** received in the pairing QR. TCP keepalive on both ends; the phone also sends
+`ping` every 20 s and the PC drops a session silent for 75 s.
+
+**Discovery.** mDNS service `_enlace._tcp` (Avahi), TXT `id=<server_id>`. The phone also keeps
+the addresses from the QR and the last one that worked.
+
+### Pairing
+
+The PC owner starts pairing (extension or `enlace emparejar`). The PC shows a QR with:
+
+```
+enlace://pair?v=1&id=<server_id>&n=<hostname>&u=<user>&p=<port>&fp=<sha256 hex>&t=<token>&h=<ip>,<ip>
+```
+
+The token is single use and expires after 5 minutes. The phone creates two Keystore EC P-256 keys:
+
+- **identity key**: no user authentication; signs connection challenges.
+- **unlock key**: `setUserAuthenticationRequired(true)`, strong biometrics, every use;
+  signs unlock approvals. Optional: without it the phone cannot unlock the PC.
+
+```
+→ {"type":"pair","token":"…","device":{"id":"<uuid>","name":"Pixel 9","model":"…","os":"Android 16"},
+   "identity_key":"<SPKI DER base64>","unlock_key":"<SPKI DER base64>|null","app_version":"0.1.0"}
+← {"type":"pair_ok","server_id":"…","name":"<hostname>","user":"<user>"}
+   or {"type":"error","code":"bad_token|expired|bad_key|rate_limited","message":"…"}
+```
+
+After `pair_ok` the phone continues on the same connection with `hello`.
+
+### Session
+
+```
+→ {"type":"hello","device_id":"…","app_version":"0.1.0","capabilities":["ring","share","notifications"]}
+← {"type":"challenge","nonce":"<base64 32 bytes>","server_id":"…"}
+→ {"type":"auth","signature":"<base64 DER ECDSA-SHA256>"}
+     signed bytes: "enlace-auth-v1\n<server_id>\n<device_id>\n<nonce>"
+← {"type":"welcome","server":{…static info…},"unlock_enabled":true|false,
+    "capabilities":["metrics","commands","unlock","ring","share","permissions","dedup","notifications"],
+    "permissions":{"power":true,"media":true,"share":true,"find":true,"notifications":true}}
+   or {"type":"error","code":"unknown_device|bad_signature"} and close
+```
+
+`capabilities` in `hello` lists what the phone handles when the PC asks (`ring`, `share`); the PC
+only sends `share` to phones that declare it. A missing list means an older app. In `welcome` it
+lists what the PC supports. An app talking to an older daemon gets no `capabilities` and no
+`permissions`, and should treat everything as allowed.
+
+Signatures are standard base64 of the DER ECDSA signature (what `Signature("SHA256withECDSA")`
+returns on Android). Keys are standard base64 of the X.509 SubjectPublicKeyInfo DER
+(`PublicKey.getEncoded()`).
+
+### Messages after `welcome`
+
+Phone → PC
+
+| type | fields | notes |
+|---|---|---|
+| `ping` | `t` | reply `pong` with the same `t` |
+| `subscribe` / `unsubscribe` | `topics: ["metrics"]` | metrics every 2 s while subscribed |
+| `phone_state` | `battery` (0-100), `charging`, `network`, `wifi` | shown in the top bar |
+| `command` | `id`, `action`, `args` | reply `command_result` `{id, ok, error?, data?}`; see dedup below |
+| `unlock_response` | `id`, `signature` or `denied: true` | see below |
+| `unpair` | | the PC forgets the phone and closes |
+| `notification` | `key`, `app`, `app_name`, `title`, `text`, `time`, `category?`, `icon?` (PNG base64, ≤ 64 KiB), `actions: [{index, title, reply}]`, `silent`, `ongoing` | a notification posted (or updated) on the phone; `silent` = show it without banner or sound |
+| `notification_removed` | `key` | gone from the phone |
+| `notifications_reset` | | the phone is about to send all its active notifications again (sent when the listener connects) |
+
+Commands (run in the user session by the extension): `lock`, `suspend`, `notify {title, body}`,
+`open_url {url}` (http/https only), `clipboard_set {text}`, `media {key: play_pause|next|previous}`,
+`volume {delta: -100..100}` / `volume {mute: true|false}`, `find_pc` (plays a sound and shows a notice).
+Errors: `no_session` (nobody logged in / extension not running), `locked`, `bad_args`, `unknown_action`, `timeout`,
+`forbidden` (this phone lacks the permission), `expired` (the order reached the desktop too late and
+was not run).
+
+**Permissions.** Each command belongs to one permission, and the owner can withdraw it per phone
+(`enlace permisos power=no --movil Pixel`). All are allowed after pairing.
+
+| permission | commands |
+|---|---|
+| `power` | `lock`, `suspend` |
+| `media` | `media`, `volume` |
+| `share` | `notify`, `open_url`, `clipboard_set` |
+| `find` | `find_pc` |
+| `notifications` | none: while withdrawn the PC drops that phone's notifications and hides the ones shown |
+
+The PC checks them before passing the command on, and pushes a `permissions` message when they
+change, so the app can hide what is not allowed.
+
+**Dedup.** The PC remembers the last 64 command ids per phone for 5 minutes. A command sent again
+with the same `id` (for example after a reconnect) is not run twice: the phone gets the stored
+`command_result`, or the result of the run still in progress. Ids are at most 64 characters; the app
+uses 12 hex characters. The daemon gives each command it passes to the extension an `expires_at`
+(Unix time, 10 s ahead). The extension drops a command that arrives after that and answers `expired`.
+
+PC → phone
+
+| type | fields |
+|---|---|
+| `pong` | `t` |
+| `metrics` | see `daemon/enlace/metrics.py` (`cpu`, `mem`, `swap`, `disks`, `net`, `gpu`, `temps`, `procs`, `session`, …) |
+| `ring` | | find my phone |
+| `share` | `id`, `kind: "url"\|"text"`, `content`, `from` | a link (http/https, ≤ 4096 chars) or text (≤ 100 000 chars) sent from the PC; the app shows a notification with Open/Copy and never opens it by itself |
+| `permissions` | `permissions` | this phone's permissions changed (same shape as in `welcome`) |
+| `unlock_request` | `id`, `nonce`, `user`, `service`, `host`, `expires_in` |
+| `unlock_cancel` | `id` |
+| `unpaired` | | the PC forgot this phone |
+| `notification_action` | `key`, `action` (the `index`), `reply?` | run that action of the notification; `reply` (≤ 4000 chars) only for actions with `reply: true` |
+| `notification_dismiss` | `key` | the user closed it on the PC: cancel it on the phone |
+
+**Notifications.** The app sends them only after the user grants notification access in Android
+settings, and skips its own, ongoing ones (except calls), group summaries, local-only, media and
+progress notifications. The PC keeps the last 50 per phone, so an extension that restarts gets them
+back (silently). When the phone disconnects, is forgotten or loses the permission, the PC forgets
+its notifications.
+
+### Unlock
+
+```
+← {"type":"unlock_request","id":"…","nonce":"<base64>","user":"usuario","service":"gdm-password","host":"…","expires_in":20}
+→ {"type":"unlock_response","id":"…","signature":"<base64>"}     (after BiometricPrompt)
+   signed bytes: "enlace-unlock-v1\n<server_id>\n<device_id>\n<id>\n<nonce>\n<user>"
+→ {"type":"unlock_response","id":"…","denied":true}
+```
+
+## Agent socket (`/run/enlace/agent.sock`)
+
+Only the owner's uid (and root) may connect (checked with `SO_PEERCRED`).
+On connect the daemon sends a `status`. It sends a new one on every change.
+
+Agent → daemon: `status`, `pair_start` (reply `pairing {uri, qr_png (base64), expires_at}`),
+`pair_cancel`, `unpair {device_id}`, `ring {device_id?}`, `activity {app, app_id, title}`,
+`session {locked}`, `command_result {id, ok, error?, data?}`, `hello {role: "extension"|"cli"}`,
+`share {kind, content, device_id?}` (reply `share_result {ok, error?}`; errors `bad_args`,
+`not_connected`, `unsupported` when no connected phone declared `share`),
+`set_permission {device_id, permission, allowed}` (reply `permission_result {ok}`),
+`notification_action {device_id, key, action, reply?}` / `notification_dismiss {device_id, key}`
+(reply `notification_result {ok, key, error?}`; errors `not_connected`, `unknown_notification`,
+`bad_args`).
+
+Daemon → agent: `status`, `pairing`, `paired {device}`, `command {id, action, args, device, expires_at}`,
+`unlock {state: "pending"|"approved"|"denied"|"timeout", device?}`,
+`phone_alert {kind: "battery_charged"|"battery_low", battery, threshold, device_id, device}`,
+`notification {device_id, device, …same fields as from the phone}`, `notification_removed {device_id, key}`,
+`notifications_clear {device_id}`, `error {code, message}`.
+
+Each device in `status` carries `capabilities` (from its `hello`, empty while disconnected) and
+`permissions`.
+
+`phone_alert` fires when a charging phone crosses a threshold of `battery_alerts` in
+`/etc/enlace/config.json` (default `[80, 100]`), and when an unplugged phone drops to `battery_low`
+(default `15`; `null` turns it off). Each fires once per charge cycle: unplugging re-arms the
+charging thresholds, and plugging in re-arms the low one.
+
+Only agents that said `hello {role:"extension"}` receive `command` and the notification messages; on
+that `hello` the daemon sends every notification it holds, with `silent: true`.
+
+## PAM socket (`/run/enlace/pam.sock`)
+
+Only uid 0. One request per connection.
+
+```
+→ {"type":"unlock","user":"usuario","service":"gdm-password","timeout":20}
+← {"type":"pending","devices":["Pixel 9"]}            (only if a phone can answer)
+← {"type":"result","ok":true|false,"reason":"approved|denied|timeout|unavailable|user_mismatch"}
+```
+
+Closing the socket cancels the request on the phone.

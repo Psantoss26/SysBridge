@@ -1,0 +1,315 @@
+package com.psantoss26.enlace
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import com.psantoss26.enlace.core.CommandResult
+import com.psantoss26.enlace.core.DeviceInfo
+import com.psantoss26.enlace.core.Enlace
+import com.psantoss26.enlace.core.EnlaceException
+import com.psantoss26.enlace.core.obj
+import com.psantoss26.enlace.core.PairInfo
+import com.psantoss26.enlace.core.Session
+import com.psantoss26.enlace.core.permissionFor
+import com.psantoss26.enlace.core.int
+import com.psantoss26.enlace.core.str
+import com.psantoss26.enlace.core.type
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import java.util.concurrent.atomic.AtomicInteger
+
+sealed interface LinkState {
+    data object Unpaired : LinkState
+    data object Stopped : LinkState
+    /** [reconnecting]: ya hubo conexión y se ha cortado (no es el primer intento). */
+    data class Connecting(val error: String?, val reconnecting: Boolean = false) : LinkState
+    data class Connected(
+        val host: String,
+        val info: JsonObject,
+        val unlockEnabled: Boolean,
+        /** Lo que sabe hacer el PC; vacío si es un daemon anterior a las capacidades. */
+        val capabilities: Set<String>,
+        /** Permisos de este móvil en el PC: lo que no esté permitido no se enseña. */
+        val permissions: Map<String, Boolean>,
+    ) : LinkState {
+        fun allows(action: String) = permissionFor(action)?.let { permissions[it] } ?: true
+    }
+}
+
+/**
+ * La conexión con el PC emparejado: reconecta sola con espera creciente (y al cambiar de red),
+ * reparte los mensajes y atiende las órdenes de la interfaz, los iconos rápidos y «Compartir».
+ * La mantiene viva [EnlaceService].
+ */
+@SuppressLint("StaticFieldLeak") // es el contexto de la aplicación
+object Link {
+    private const val TAG = "Enlace"
+    /** Lo que la app sabe hacer cuando el PC se lo pide; va en el hello. */
+    private val CAPABILITIES = listOf("ring", "share", "notifications")
+    private lateinit var ctx: Context
+    lateinit var prefs: Prefs
+        private set
+
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val _state = MutableStateFlow<LinkState>(LinkState.Stopped)
+    val state: StateFlow<LinkState> = _state
+    private val _metrics = MutableStateFlow<JsonObject?>(null)
+    val metrics: StateFlow<JsonObject?> = _metrics
+
+    @Volatile
+    private var session: Session? = null
+    private var loop: Job? = null
+    private val kick = Channel<Unit>(Channel.CONFLATED)
+    private val watchers = AtomicInteger()
+    @Volatile
+    private var sentState: PhoneState? = null
+
+    fun init(c: Context) {
+        ctx = c.applicationContext
+        prefs = Prefs(ctx)
+        if (prefs.server == null) _state.value = LinkState.Unpaired
+        scope.launch { notifSender() }
+    }
+
+    val paired get() = prefs.server != null
+
+    /** Arranca el servicio que mantiene la conexión; si Android no deja, conecta sin él. */
+    fun ensureRunning() {
+        if (!paired) return
+        try {
+            ctx.startForegroundService(Intent(ctx, EnlaceService::class.java))
+        } catch (e: Exception) {
+            Log.i(TAG, "sin servicio en primer plano: ${e.message}")
+            start()
+        }
+    }
+
+    @Synchronized
+    fun start() {
+        if (!paired) {
+            _state.value = LinkState.Unpaired
+            return
+        }
+        if (loop?.isActive == true) {
+            kick.trySend(Unit)
+            return
+        }
+        loop = scope.launch { connectLoop() }
+    }
+
+    @Synchronized
+    fun stop() {
+        loop?.cancel()
+        loop = null
+        if (paired) _state.value = LinkState.Stopped
+    }
+
+    /** Reintenta ya (ha vuelto la red, se ha abierto la app…). */
+    fun kick() {
+        kick.trySend(Unit)
+    }
+
+    private suspend fun connectLoop() {
+        var backoff = 1_000L
+        var failures = 0
+        var everConnected = false
+        while (currentCoroutineContext().isActive) {
+            val server = prefs.server ?: break
+            if (_state.value !is LinkState.Connecting) _state.value = LinkState.Connecting(null, everConnected)
+            var error: String? = null
+            try {
+                val found = if (failures > 0) Discovery.find(ctx, server.serverId) else emptyList()
+                if (found.isNotEmpty() && !server.hosts.containsAll(found))
+                    prefs.server = server.copy(hosts = (found + server.hosts).distinct().take(8))
+                val hosts = (listOfNotNull(prefs.lastHost) + found + server.hosts).distinct()
+                val s = Enlace.connect(server, prefs.deviceId, Keys.identity(), BuildConfig.VERSION_NAME, hosts, CAPABILITIES)
+                session = s
+                failures = 0
+                backoff = 1_000L
+                everConnected = true
+                prefs.lastHost = s.host
+                _state.value = LinkState.Connected(s.host, s.serverInfo, s.unlockEnabled, s.capabilities, s.permissions)
+                sentState = null
+                sendPhoneState()
+                notifQueue.tryReceiveAll()
+                NotifListener.instance?.requestSync()
+                if (watchers.get() > 0) s.subscribeMetrics(true)
+                s.run(::onMessage)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: EnlaceException) {
+                if (e.code == "unknown_device") {
+                    forgetLocal()
+                    return
+                }
+                error = e.message
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
+            } finally {
+                session = null
+                _metrics.value = null
+            }
+            if (!paired) break
+            failures++
+            Log.i(TAG, "desconectado: $error")
+            _state.value = LinkState.Connecting(error, everConnected)
+            withTimeoutOrNull(backoff) { kick.receive() }
+            backoff = (backoff * 2).coerceAtMost(60_000L)
+        }
+        if (!paired) _state.value = LinkState.Unpaired
+    }
+
+    private suspend fun onMessage(msg: JsonObject) {
+        when (msg.type) {
+            "metrics" -> _metrics.value = msg
+            "ring" -> withContext(Dispatchers.Main) { Ringer.start(ctx, prefs.server?.name ?: "El PC") }
+            "share" -> withContext(Dispatchers.IO) { Received.handle(ctx, msg, prefs.server?.name ?: "el PC") }
+            "permissions" -> _state.update { st ->
+                if (st is LinkState.Connected) st.copy(permissions = Session.parsePermissions(msg.obj("permissions"))) else st
+            }
+            "unpaired" -> forgetLocal()
+            "unlock_request" -> Unlock.onRequest(ctx, msg)
+            "unlock_cancel" -> Unlock.onCancel(ctx, msg.str("id"))
+            "notification_action" -> {
+                val key = msg.str("key") ?: return
+                val index = msg.int("action") ?: return
+                NotifListener.instance?.act(key, index, msg.str("reply"))
+            }
+            "notification_dismiss" -> msg.str("key")?.let { NotifListener.instance?.dismiss(it) }
+        }
+    }
+
+    /**
+     * Notificaciones hacia el PC, en orden y por una sola cola (el reset del principio tiene que
+     * llegar antes que las demás). Sin conexión se descartan: al reconectar se reenvían las activas.
+     */
+    private val notifQueue = Channel<JsonObject>(256, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+
+    fun sendNotification(msg: JsonObject) {
+        if (session != null) notifQueue.trySend(msg)
+    }
+
+    private fun Channel<JsonObject>.tryReceiveAll() {
+        while (tryReceive().isSuccess) Unit
+    }
+
+    private suspend fun notifSender() {
+        for (msg in notifQueue) {
+            val s = session ?: continue
+            runCatching { s.send(msg) }
+        }
+    }
+
+    /** La pantalla del panel avisa de cuándo está visible: solo entonces se piden métricas. */
+    fun watchMetrics(on: Boolean) {
+        val n = if (on) watchers.incrementAndGet() else watchers.decrementAndGet().coerceAtLeast(0)
+        val s = session ?: return
+        if ((on && n == 1) || (!on && n == 0))
+            scope.launch { runCatching { s.subscribeMetrics(on) } }
+    }
+
+    fun sendPhoneState() {
+        val s = session ?: return
+        val now = PhoneState.read(ctx)
+        if (now == sentState) return
+        sentState = now
+        scope.launch { runCatching { s.phoneState(now.battery, now.charging, now.network, null) } }
+    }
+
+    /**
+     * Orden al PC. Si no hay conexión, la intenta durante unos segundos. Si se corta a medias, la
+     * reenvía una vez con el mismo id tras reconectar: el PC no la repite si ya la hizo.
+     */
+    suspend fun command(action: String, args: JsonObject = JsonObject(emptyMap())): CommandResult {
+        if (!paired) return CommandResult(false, "unpaired", null)
+        (_state.value as? LinkState.Connected)?.let { if (!it.allows(action)) return CommandResult(false, "forbidden", null) }
+        val id = Session.newCommandId()
+        var last = CommandResult(false, "not_connected", null)
+        var stale: Session? = null
+        repeat(2) {
+            val s = awaitSession(stale) ?: return last
+            last = s.command(action, args, id = id)
+            if (last.error != "disconnected") return last
+            stale = s
+            kick()
+        }
+        return last
+    }
+
+    /** La sesión abierta, o la siguiente si no hay o es [stale] (la que se acaba de cortar). */
+    private suspend fun awaitSession(stale: Session?): Session? {
+        fun usable() = session?.takeIf { it !== stale }
+        if (usable() == null) {
+            ensureRunning()
+            kick()
+            withTimeoutOrNull(8_000) { while (usable() == null) delay(100) }
+        }
+        return usable()
+    }
+
+    suspend fun pair(info: PairInfo) = withContext(Dispatchers.IO) {
+        stop()
+        Keys.createIdentity()
+        val unlockKey = Keys.createUnlockKey(ctx)
+        val device = DeviceInfo(
+            id = prefs.deviceId,
+            name = Settings.Global.getString(ctx.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL,
+            model = "${Build.MANUFACTURER} ${Build.MODEL}",
+            os = "Android ${Build.VERSION.RELEASE}",
+        )
+        val s = try {
+            Enlace.pair(info, device, Keys.identity(), unlockKey, BuildConfig.VERSION_NAME)
+        } catch (e: Exception) {
+            Keys.deleteAll()
+            throw e
+        }
+        s.close() // el servicio abre la suya
+        prefs.server = s.server
+        prefs.lastHost = s.host
+        prefs.unlockKey = unlockKey != null
+        _state.value = LinkState.Stopped
+        ensureRunning()
+    }
+
+    /** Respuesta a un desbloqueo: la firma tras la huella, o `null` si se rechaza. */
+    suspend fun answerUnlock(id: String, signature: ByteArray?) {
+        val s = awaitSession(null) ?: return
+        runCatching { if (signature != null) s.approveUnlock(id, signature) else s.denyUnlock(id) }
+            .onFailure { Log.w(TAG, "no se pudo responder al desbloqueo", it) }
+    }
+
+    /** Pide al PC que olvide este móvil (si hay conexión) y borra el emparejado local. */
+    suspend fun unpair() {
+        session?.let { s -> runCatching { withTimeout(3_000) { s.unpair() } } }
+        forgetLocal()
+    }
+
+    private fun forgetLocal() {
+        Log.i(TAG, "emparejado borrado")
+        prefs.forget()
+        Keys.deleteAll()
+        _metrics.value = null
+        _state.value = LinkState.Unpaired
+        ctx.stopService(Intent(ctx, EnlaceService::class.java))
+        stop()
+    }
+}

@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Móvil simulado para probar enlaced sin la app: empareja, se autentica, recibe métricas
+y aprueba (o rechaza) los desbloqueos firmando con una clave software.
+
+  fake_phone.py pair 'enlace://pair?…'     # empareja y se queda conectado
+  fake_phone.py run                         # vuelve a conectar con el emparejado guardado
+  fake_phone.py run --deny                  # rechaza los desbloqueos
+  fake_phone.py command lock                # envía una orden al PC
+"""
+
+import argparse
+import asyncio
+import base64
+import hashlib
+import json
+import ssl
+import sys
+import urllib.parse
+import uuid
+from pathlib import Path
+
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+STATE = Path(__file__).with_name(".fake_phone.json")
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+def spki(key) -> str:
+    return b64(key.public_key().public_bytes(serialization.Encoding.DER,
+                                             serialization.PublicFormat.SubjectPublicKeyInfo))
+
+
+def sign(key, message: bytes) -> str:
+    return b64(key.sign(message, ec.ECDSA(hashes.SHA256())))
+
+
+def parse_pair_uri(uri: str) -> dict:
+    u = urllib.parse.urlparse(uri)
+    if u.scheme != "enlace" or u.netloc != "pair":
+        raise ValueError("no es un enlace de emparejado")
+    q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+    return {"server_id": q["id"], "name": q.get("n"), "user": q.get("u"), "port": int(q["p"]),
+            "fingerprint": q["fp"], "token": q["t"], "hosts": [h for h in q.get("h", "").split(",") if h]}
+
+
+class FakePhone:
+    def __init__(self, state: dict | None = None, *, deny: bool = False, quiet: bool = False,
+                 capabilities=("ring", "share")):
+        self.state = state or {}
+        self.capabilities = list(capabilities)
+        self.deny = deny
+        self.quiet = quiet
+        self.reader = self.writer = None
+        self.welcome = None
+        self.metrics: list[dict] = []
+        self.events: asyncio.Queue = asyncio.Queue()
+        self._results: dict[str, asyncio.Future] = {}
+        self._task = None
+
+    # claves
+    @property
+    def identity(self):
+        return serialization.load_pem_private_key(self.state["identity_pem"].encode(), None)
+
+    @property
+    def unlock(self):
+        return serialization.load_pem_private_key(self.state["unlock_pem"].encode(), None)
+
+    @staticmethod
+    def new_state(pair: dict) -> dict:
+        def pem(k):
+            return k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                   serialization.NoEncryption()).decode()
+        return {"device_id": str(uuid.uuid4()), "server": pair,
+                "identity_pem": pem(ec.generate_private_key(ec.SECP256R1())),
+                "unlock_pem": pem(ec.generate_private_key(ec.SECP256R1()))}
+
+    def log(self, *a):
+        if not self.quiet:
+            print("[móvil]", *a, flush=True)
+
+    async def connect(self, host: str | None = None):
+        srv = self.state["server"]
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE  # se fija la huella a mano, como hará la app
+        last = None
+        for h in ([host] if host else srv["hosts"] + ["127.0.0.1"]):
+            try:
+                self.reader, self.writer = await asyncio.wait_for(
+                    asyncio.open_connection(h, srv["port"], ssl=ctx, limit=8 * 1024 * 1024), 5)
+                break
+            except OSError as e:
+                last = e
+        else:
+            raise ConnectionError(f"no se pudo conectar: {last}")
+        der = self.writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
+        if hashlib.sha256(der).hexdigest() != srv["fingerprint"]:
+            self.writer.close()
+            raise ConnectionError("¡la huella del certificado no coincide!")
+
+    async def send(self, msg):
+        self.writer.write((json.dumps(msg) + "\n").encode())
+        await self.writer.drain()
+
+    async def recv(self, timeout=10):
+        line = await asyncio.wait_for(self.reader.readline(), timeout)
+        if not line:
+            raise ConnectionError("conexión cerrada")
+        return json.loads(line)
+
+    async def pair(self, uri: str, name="Móvil de prueba"):
+        pair = parse_pair_uri(uri)
+        self.state = self.new_state(pair)
+        await self.connect()
+        await self.send({"type": "pair", "token": pair["token"],
+                         "device": {"id": self.state["device_id"], "name": name, "model": "Simulado",
+                                    "os": "Python"},
+                         "identity_key": spki(self.identity), "unlock_key": spki(self.unlock),
+                         "app_version": "fake"})
+        msg = await self.recv()
+        if msg["type"] != "pair_ok":
+            raise RuntimeError(f"emparejado rechazado: {msg}")
+        self.log("emparejado con", msg["name"])
+        await self._authenticate()
+
+    async def login(self, host=None):
+        await self.connect(host)
+        await self._authenticate()
+
+    async def _authenticate(self):
+        srv = self.state["server"]
+        await self.send({"type": "hello", "device_id": self.state["device_id"], "app_version": "fake",
+                         "capabilities": self.capabilities})
+        ch = await self.recv()
+        if ch["type"] != "challenge":
+            raise RuntimeError(f"esperaba challenge: {ch}")
+        msg = f"enlace-auth-v1\n{srv['server_id']}\n{self.state['device_id']}\n{ch['nonce']}".encode()
+        await self.send({"type": "auth", "signature": sign(self.identity, msg)})
+        w = await self.recv()
+        if w["type"] != "welcome":
+            raise RuntimeError(f"autenticación rechazada: {w}")
+        self.welcome = w
+        self.log("conectado:", w["server"]["hostname"], "·", w["server"]["cpu_model"])
+        self._task = asyncio.create_task(self._loop())
+
+    async def _loop(self):
+        srv = self.state["server"]
+        try:
+            while True:
+                msg = await self.recv(timeout=None)
+                t = msg["type"]
+                if t == "metrics":
+                    self.metrics.append(msg)
+                    self.log(f"CPU {msg['cpu']['percent']}% · RAM {msg['mem']['percent']}% · "
+                             f"↓{msg['net']['rx'] / 1024:.0f} KB/s · app: {msg['session']['activity'].get('app')}")
+                elif t == "unlock_request":
+                    if self.deny:
+                        self.log("desbloqueo pedido → RECHAZO")
+                        await self.send({"type": "unlock_response", "id": msg["id"], "denied": True})
+                    else:
+                        self.log(f"desbloqueo pedido para {msg['user']} en {msg['host']} → apruebo con 'huella'")
+                        m = (f"enlace-unlock-v1\n{srv['server_id']}\n{self.state['device_id']}\n"
+                             f"{msg['id']}\n{msg['nonce']}\n{msg['user']}").encode()
+                        await self.send({"type": "unlock_response", "id": msg["id"],
+                                         "signature": sign(self.unlock, m)})
+                elif t == "command_result":
+                    fut = self._results.pop(msg["id"], None)
+                    if fut and not fut.done():
+                        fut.set_result(msg)
+                elif t == "ring":
+                    self.log("🔔 ¡el PC me está buscando!")
+                elif t == "share":
+                    self.log(f"recibido del PC ({msg['kind']}): {msg['content'][:80]}")
+                elif t == "permissions":
+                    self.log("permisos:", msg["permissions"])
+                await self.events.put(msg)
+        except (ConnectionError, asyncio.IncompleteReadError, OSError) as e:
+            self.log("desconectado:", e)
+            await self.events.put({"type": "_closed"})
+
+    async def command(self, action, args=None, timeout=15, cid=None):
+        cid = cid or uuid.uuid4().hex[:8]
+        fut = asyncio.get_running_loop().create_future()
+        self._results[cid] = fut
+        await self.send({"type": "command", "id": cid, "action": action, "args": args or {}})
+        return await asyncio.wait_for(fut, timeout)
+
+    async def wait_event(self, type_, timeout=10):
+        while True:
+            msg = await asyncio.wait_for(self.events.get(), timeout)
+            if msg["type"] == type_:
+                return msg
+
+    async def close(self):
+        if self._task:
+            self._task.cancel()
+        if self.writer:
+            self.writer.close()
+
+
+async def amain():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("pair")
+    p.add_argument("uri")
+    r = sub.add_parser("run")
+    r.add_argument("--deny", action="store_true")
+    r.add_argument("--host")
+    c = sub.add_parser("command")
+    c.add_argument("action")
+    c.add_argument("args", nargs="?", default="{}")
+    a = ap.parse_args()
+
+    if a.cmd == "pair":
+        phone = FakePhone()
+        await phone.pair(a.uri)
+        STATE.write_text(json.dumps(phone.state, indent=2))
+        print(f"estado guardado en {STATE}")
+    else:
+        if not STATE.exists():
+            sys.exit("primero: fake_phone.py pair '<uri>'")
+        phone = FakePhone(json.loads(STATE.read_text()), deny=getattr(a, "deny", False))
+        await phone.login(getattr(a, "host", None))
+        if a.cmd == "command":
+            print(await phone.command(a.action, json.loads(a.args)))
+            await phone.close()
+            return
+    await phone.send({"type": "phone_state", "battery": 77, "charging": False, "network": "wifi"})
+    await phone.send({"type": "subscribe", "topics": ["metrics"]})
+    while True:
+        await asyncio.sleep(20)
+        await phone.send({"type": "ping", "t": 0})
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(amain())
+    except KeyboardInterrupt:
+        pass

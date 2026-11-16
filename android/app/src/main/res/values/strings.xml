@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Enlace</string>
+    <string name="share_label">Enviar al PC</string>
+    <string name="tile_lock">Bloquear PC</string>
+    <string name="tile_find">Buscar PC</string>
+</resources>
