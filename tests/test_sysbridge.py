@@ -678,8 +678,17 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         phone = await self.paired_phone()
         ext = await self.fake_extension()
         data = os.urandom(700_000)
-        res = await phone.offer_file("../../foto.jpg", data)
+        real, sizes = os.pwrite, []
+
+        def pwrite(fd, buf, offset):
+            sizes.append((offset, len(buf)))
+            return real(fd, buf, offset)
+
+        with mock.patch("os.pwrite", pwrite):
+            res = await phone.offer_file("../../foto.jpg", data)
         self.assertEqual(res, {"type": "file_result", "ok": True})
+        # Bloques llenos de CHUNK, el último con lo que falte.
+        self.assertEqual(sizes, [(0, 262144), (262144, 262144), (524288, 700_000 - 524288)])
         done = await asyncio.wait_for(ext.done.get(), 10)
         self.assertTrue(done["ok"], done)
         incoming = ext.incoming[-1]
@@ -713,6 +722,66 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((done["ok"], done["error"]), (False, "incomplete"))
         self.assertEqual(list(ext.dest.iterdir()), [])
         # El móvil queda libre para la siguiente.
+        self.assertEqual(await phone.offer_file("otra.jpg", b"hola"), {"type": "file_result", "ok": True})
+        self.assertTrue((await asyncio.wait_for(ext.done.get(), 10))["ok"])
+        self.assertEqual((ext.dest / "otra.jpg").read_bytes(), b"hola")
+
+    async def test_receive_cancelled_twice_waits_for_write(self):
+        # La extensión cierra files.sock y después se retira el permiso, con el hilo dentro de pwrite: la
+        # segunda cancelación no debe cerrar el descriptor antes de que el hilo vuelva.
+        phone = await self.paired_phone()
+        ext = await self.fake_extension()
+        real_pwrite, real_close = os.pwrite, os.close
+        entered, release = threading.Event(), threading.Event()
+        errors, early_closes, state = [], [], {"fd": None, "inside": False}
+
+        def pwrite(fd, data, offset):
+            if state["fd"] is None:
+                state["fd"], state["inside"] = fd, True
+                try:
+                    entered.set()
+                    release.wait(10)
+                    return real_pwrite(fd, data, offset)
+                except OSError as e:
+                    errors.append(e)
+                    raise
+                finally:
+                    state["inside"] = False
+            return real_pwrite(fd, data, offset)
+
+        def close(fd):
+            if state["inside"] and fd == state["fd"]:
+                early_closes.append(fd)
+            return real_close(fd)
+
+        with mock.patch("os.pwrite", pwrite), mock.patch("os.close", close), \
+                self.assertNoLogs("sysbridged", level="ERROR"):
+            upload = asyncio.create_task(phone.offer_file("grande.bin", os.urandom(4 * 1024 * 1024),
+                                                          pause_at=1_000_000))
+            self.assertTrue(await asyncio.to_thread(entered.wait, 10))
+            t = self.daemon.files.active[phone.state["device_id"]]
+            ext.close()  # primera cancelación: la extensión se va
+            while t.error is None:
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.1)
+            agent = await Agent.open(self.runtime)
+            await agent.send({"type": "set_permission", "device_id": phone.state["device_id"],
+                              "permission": "files", "allowed": False})
+            await agent.wait("permission_result")  # segunda cancelación
+            await asyncio.sleep(0.1)
+            self.assertFalse(upload.done())  # la subida sigue esperando al hilo
+            release.set()
+            self.assertEqual((await upload)["error"], "cancelled")
+            while self.daemon.files.active:
+                await asyncio.sleep(0.01)
+        self.assertEqual(errors, [])
+        self.assertEqual(early_closes, [])
+        self.assertEqual(list(ext.dest.iterdir()), [])
+        await agent.send({"type": "set_permission", "device_id": phone.state["device_id"],
+                          "permission": "files", "allowed": True})
+        await agent.wait("permission_result")
+        agent.close()
+        ext = await self.fake_extension()
         self.assertEqual(await phone.offer_file("otra.jpg", b"hola"), {"type": "file_result", "ok": True})
         self.assertTrue((await asyncio.wait_for(ext.done.get(), 10))["ok"])
         self.assertEqual((ext.dest / "otra.jpg").read_bytes(), b"hola")
@@ -762,7 +831,9 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         # Solo lectura: no vale. La transferencia sigue esperando un descriptor bueno.
         r, w = await files_request(self.runtime, {"type": "receive_file", "transfer_id": incoming["transfer_id"]},
                                    self.tmpfile(b""))
-        self.assertEqual((await read_until(r, "error"))[-1]["code"], "bad_args")
+        self.assertEqual((await read_until(r, "file_done"))[-1],
+                         {"type": "file_done", "transfer_id": incoming["transfer_id"], "ok": False,
+                          "error": "bad_args"})
         w.close()
         agent.close()
         self.assertEqual((await offer)["error"], "no_session")

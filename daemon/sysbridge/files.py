@@ -160,8 +160,7 @@ class Transfer:
     claim: asyncio.Future = field(default_factory=lambda: asyncio.get_running_loop().create_future())
     task: asyncio.Task | None = None
     error: str | None = None
-    accepted: bool = False  # el móvil ya tiene su file_accept
-    result: str | None = None  # al acabar la subida: None (bien) o el error
+    result: str | None = "cancelled"  # al acabar la subida: None (bien) o el error
 
     def cancel(self, error: str) -> None:
         # Solo la primera: otra cancelación interrumpiría la espera del hilo en el finally.
@@ -316,15 +315,22 @@ class Transfers:
         """`receive_file`: la extensión pasa el descriptor donde escribir una subida. El primero que
         llega gana; vive hasta que acaba la subida y entonces recibe `file_done`."""
         tid = msg.get("transfer_id")
-        if fd is None or not writable_file(fd) or not isinstance(tid, str):
+        if not isinstance(tid, str):
             if fd is not None:
                 os.close(fd)
             await send_line(writer, {"type": "error", "code": "bad_args", "message": "Petición no válida"})
             return
         t = self.incoming.get(tid)
-        if t is None or t.claim.done():
-            os.close(fd)
-            await send_line(writer, {"type": "file_done", "transfer_id": tid, "ok": False, "error": "cancelled"})
+        if fd is None or not writable_file(fd):
+            error = "bad_args"  # no gana: la subida sigue esperando un receive_file bueno
+        elif t is None or t.claim.done():
+            error = "cancelled"
+        else:
+            error = None
+        if error is not None:
+            if fd is not None:
+                os.close(fd)
+            await send_line(writer, {"type": "file_done", "transfer_id": tid, "ok": False, "error": error})
             return
         t.claim.set_result(fd)  # la subida lo cierra
         hangup = asyncio.create_task(drain_until_eof(reader))
@@ -531,7 +537,6 @@ class Transfers:
             self.tokens[t.token] = t
             if not await sess.conn.send({"type": "file_accept", "id": t.phone_id, "token": t.token}):
                 return "not_connected"
-            t.accepted = True
             try:
                 reader, _writer = await asyncio.wait_for(asyncio.shield(t.data), self.token_ttl)
             except asyncio.TimeoutError:
@@ -554,9 +559,14 @@ class Transfers:
         job = None
         try:
             while got < t.size:
-                chunk = await asyncio.wait_for(reader.read(min(CHUNK, t.size - got)), self.idle_timeout)
-                if not chunk:
-                    return "incomplete"
+                # Bloques de CHUNK (o lo que falte), sin leer nunca más allá de `size`.
+                want = min(CHUNK, t.size - got)
+                chunk = bytearray()
+                while len(chunk) < want:
+                    part = await asyncio.wait_for(reader.read(want - len(chunk)), self.idle_timeout)
+                    if not part:
+                        return "incomplete"
+                    chunk += part
                 sha.update(chunk)
                 # Como en la bajada: el hilo acaba aunque se cancele la espera (ver finally).
                 job = asyncio.ensure_future(asyncio.to_thread(pwrite_all, t.fd, chunk, got))

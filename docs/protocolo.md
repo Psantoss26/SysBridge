@@ -282,8 +282,9 @@ until `file_done`: closing it cancels the transfer. With `ok`, move the `.part` 
 otherwise delete it. Errors are those of the phone's `file_result` (`bad_hash`, `incomplete`,
 `write_failed`, `timeout`, `forbidden`, `cancelled`, `no_session`…). Only the first `receive_file` for a
 transfer is used: a later one, or one for a transfer that is over, gets `file_done` with `cancelled`
-at once. A descriptor that is not a writable regular file gets `error bad_args` (the transfer keeps
-waiting for a good one).
+at once. A descriptor that is not a writable regular file gets `file_done` with `bad_args` at once,
+and does not count as the first: the transfer keeps waiting for a good one (until it times out, when
+the phone gets `no_session`). A request without a string `transfer_id` gets `error bad_args`.
 
 ## PAM socket (`/run/sysbridge/pam.sock`)
 
