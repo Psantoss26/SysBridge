@@ -49,7 +49,7 @@ def parse_pair_uri(uri: str) -> dict:
 
 class FakePhone:
     def __init__(self, state: dict | None = None, *, deny: bool = False, quiet: bool = False,
-                 capabilities=("ring", "share")):
+                 capabilities=("ring", "share", "files")):
         self.state = state or {}
         self.capabilities = list(capabilities)
         self.deny = deny

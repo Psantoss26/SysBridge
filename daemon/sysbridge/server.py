@@ -36,15 +36,17 @@ PERMISSIONS = {
     "media": ("media", "volume"),
     "share": ("notify", "open_url", "clipboard_set"),
     "find": ("find_pc",),
+    # No es una orden: si se retira, el PC no acepta ni envía archivos con ese móvil.
+    "files": (),
     # No es una orden: si se retira, el PC deja de enseñar las notificaciones de ese móvil.
     "notifications": (),
 }
 ACTION_PERMISSION = {a: p for p, actions in PERMISSIONS.items() for a in actions}
 COMMAND_ACTIONS = set(ACTION_PERMISSION)
 # Lo que este PC sabe hacer; se anuncia en el welcome para que la app se adapte.
-CAPABILITIES = ("metrics", "commands", "unlock", "ring", "share", "permissions", "dedup", "notifications")
+CAPABILITIES = ("metrics", "commands", "unlock", "ring", "share", "permissions", "dedup", "notifications", "files")
 # Lo que el PC entiende de la app (el móvil declara las suyas en el hello).
-PHONE_CAPABILITIES = {"ring", "share", "notifications"}
+PHONE_CAPABILITIES = {"ring", "share", "notifications", "files"}
 DEDUP_SIZE = 64  # órdenes recordadas por móvil para no repetir efectos
 DEDUP_TTL = 300
 SHARE_MAX_TEXT = 100_000

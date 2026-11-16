@@ -205,12 +205,15 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
     async def test_welcome_capabilities_and_permissions(self):
         phone = await self.paired_phone()
         self.assertIn("share", phone.welcome["capabilities"])
+        self.assertIn("files", phone.welcome["capabilities"])
+        self.assertTrue(phone.welcome["permissions"]["files"])
         self.assertEqual(phone.welcome["permissions"],
-                         {"power": True, "media": True, "share": True, "find": True, "notifications": True})
+                         {"power": True, "media": True, "share": True, "find": True, "notifications": True,
+                          "files": True})
         agent = await Agent.open(self.runtime)
         await agent.send({"type": "status"})
         dev = (await agent.wait("status"))["devices"][0]
-        self.assertEqual(dev["capabilities"], ["ring", "share"])
+        self.assertEqual(dev["capabilities"], ["files", "ring", "share"])
         agent.close()
 
     async def test_permission_revoked_with_open_session(self):
@@ -462,6 +465,26 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         self.daemon.pam_uids = {0}
         msgs = await pam_unlock(self.runtime, self.user)
         self.assertEqual(msgs[-1]["reason"], "forbidden")
+
+
+class CleanNameTest(unittest.TestCase):
+    def test_clean_name(self):
+        from sysbridge.files import clean_name
+        self.assertEqual(clean_name("foto.jpg"), "foto.jpg")
+        self.assertEqual(clean_name("../../etc/passwd"), "passwd")
+        self.assertEqual(clean_name("/abs/ruta/x.pdf"), "x.pdf")
+        self.assertEqual(clean_name(".bashrc"), "bashrc")
+        self.assertEqual(clean_name("..."), "archivo")
+        self.assertEqual(clean_name(""), "archivo")
+        self.assertEqual(clean_name("dir/"), "archivo")
+        self.assertEqual(clean_name("a\x00b\nc\x7f.txt"), "abc.txt")
+        largo = clean_name("x" * 300 + ".jpg")
+        self.assertLessEqual(len(largo.encode()), 200)
+        self.assertTrue(largo.endswith(".jpg"))
+        enye = clean_name("ñ" * 150 + ".pdf")
+        self.assertLessEqual(len(enye.encode()), 200)
+        self.assertTrue(enye.endswith(".pdf"))
+        enye.encode().decode()  # UTF-8 entero, sin cortar un carácter
 
 
 if __name__ == "__main__":
