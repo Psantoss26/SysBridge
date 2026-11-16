@@ -321,6 +321,7 @@ class Daemon:
             task.cancel()
         if tasks:
             await asyncio.wait(tasks)
+        await self.files.close()
         if self._files_listener is not None:
             self._files_listener.close()
         for sess in list(self.sessions.values()):
@@ -611,7 +612,7 @@ class Daemon:
             await self.clear_notifications(sess.device_id)
         elif t == "unpair":
             await self.unpair(sess.device_id)
-        elif t == "file_reject":
+        elif t in ("file_reject", "file_offer"):
             await self.files.phone_message(sess, msg)
         else:
             await sess.conn.send({"type": "error", "code": "unknown_type", "message": t})
@@ -969,6 +970,9 @@ class Daemon:
             self.locked = bool(msg.get("locked"))
         elif t in ("notification_action", "notification_dismiss"):
             await self._notification_to_phone(agent, msg)
+        elif t == "file_reject":  # la extensión no puede guardar una subida (p. ej. no_space)
+            if agent.role == "extension":
+                self.files.extension_reject(msg)
         elif t == "command_result":
             fut = self.pending_commands.get(msg.get("id"))
             if fut and not fut.done():

@@ -6,7 +6,7 @@ Every message has a `type`. Requests that expect a reply carry an `id` (string) 
 ```
  phone ──TLS :52525──▶ sysbridged (system service, user `sysbridge`)
                           ├── /run/sysbridge/agent.sock ◀── GNOME extension, `sysbridge` CLI (owner uid only)
-                          ├── /run/sysbridge/files.sock ◀── same clients, to send a file (owner uid only)
+                          ├── /run/sysbridge/files.sock ◀── same clients, to send or receive a file (owner uid only)
                           └── /run/sysbridge/pam.sock   ◀── sysbridge-pam-auth (uid 0 only, run by pam_exec)
 ```
 
@@ -81,6 +81,7 @@ Phone → PC
 | `notification_removed` | `key` | gone from the phone |
 | `notifications_reset` | | the phone is about to send all its active notifications again (sent when the listener connects) |
 | `file_reject` | `id`, `error` | the phone will not take the offered file (`no_space`, `cancelled`…; `[a-z_]{1,32}`, anything else counts as `cancelled`); see *File transfers* |
+| `file_offer` | `id`, `name`, `size`, `mime?` | the phone wants to send a file; reply `file_accept` or `file_reject`; see *File transfers* |
 
 Commands (run in the user session by the extension): `lock`, `suspend`, `notify {title, body}`,
 `open_url {url}` (http/https only), `clipboard_set {text}`, `media {key: play_pause|next|previous}`,
@@ -125,6 +126,8 @@ PC → phone
 | `notification_action` | `key`, `action` (the `index`), `reply?` | run that action of the notification; `reply` (≤ 4000 chars) only for actions with `reply: true` |
 | `notification_dismiss` | `key` | the user closed it on the PC: cancel it on the phone |
 | `file_offer` | `id`, `name`, `size`, `mime`, `token` | the PC wants to send a file; see *File transfers* |
+| `file_accept` | `id`, `token` | the PC takes the file the phone offered; see *File transfers* |
+| `file_reject` | `id`, `error` | the PC will not take it (or gave up before the data connection); see *File transfers* |
 
 **Notifications.** The app sends them only after the user grants notification access in Android
 settings, and skips its own, ongoing ones (except calls), group summaries, local-only, media and
@@ -172,6 +175,36 @@ for the rate limit, like a bad signature. If the transfer is cancelled (the send
 permission is withdrawn, the phone is forgotten) or the phone stops reading for 30 s, the PC resets
 the data connection (TCP RST) without `file_end`: the phone must discard what it got.
 
+**Phone → PC.**
+
+```
+→ {"type":"file_offer","id":"<[A-Za-z0-9_-]{1,64}>","name":"foto.jpg","size":700000,"mime":"image/jpeg"}
+← {"type":"file_accept","id":"…","token":"<43 chars>"}   or   {"type":"file_reject","id":"…","error":"…"}
+```
+
+`size` is an integer from 0 to 64 GiB; `mime` is optional and ignored for now. The PC cleans `name` as
+above and asks the extension where to save it (see *Agent socket* and *Files socket*); it answers once
+the extension has created the file. `file_reject` errors: `bad_args` (bad `id`, `name` or `size`),
+`forbidden` (the `files` permission is withdrawn), `busy` (a transfer with this phone is in progress
+or waiting), `no_session` (no extension running, or it did not answer within 15 s), or the error the
+extension gave (`no_space`…). With `file_accept`, the phone opens the data connection within 60 s
+with the same `id` it chose:
+
+```
+→ {"type":"file_data","id":"…","token":"…"}
+→ <size raw bytes>
+→ {"type":"file_end","sha256":"<hex>"}
+← {"type":"file_result","ok":true}   or   {"type":"file_result","ok":false,"error":"…"}
+```
+
+The PC writes as it reads, and before `ok` it checks the hash and flushes the file to disk. Errors:
+`bad_hash`, `incomplete` (the connection ended before `size` bytes and `file_end`), `write_failed`,
+`timeout` (nothing for 30 s), `forbidden` (permission withdrawn mid-way), `cancelled` (the extension
+went away, the phone was forgotten, the daemon stopped). A `file_result` with an error can arrive
+before the phone has sent everything: the PC keeps reading and discarding for up to 5 s so the phone
+gets it, then closes. If the transfer ends after `file_accept` but before the data connection is
+open, the PC sends `file_reject` with the reason on the session instead.
+
 ## Agent socket (`/run/sysbridge/agent.sock`)
 
 Only the owner's uid (and root) may connect (checked with `SO_PEERCRED`).
@@ -185,13 +218,19 @@ Agent → daemon: `status`, `pair_start` (reply `pairing {uri, qr_png (base64), 
 `set_permission {device_id, permission, allowed}` (reply `permission_result {ok}`),
 `notification_action {device_id, key, action, reply?}` / `notification_dismiss {device_id, key}`
 (reply `notification_result {ok, key, error?}`; errors `not_connected`, `unknown_notification`,
-`bad_args`).
+`bad_args`), `file_reject {transfer_id, error}` (extension only: it cannot save an incoming file,
+e.g. `no_space`; the phone gets that error).
 
 Daemon → agent: `status`, `pairing`, `paired {device}`, `command {id, action, args, device, expires_at}`,
 `unlock {state: "pending"|"approved"|"denied"|"timeout", device?}`,
 `phone_alert {kind: "battery_charged"|"battery_low", battery, threshold, device_id, device}`,
 `notification {device_id, device, …same fields as from the phone}`, `notification_removed {device_id, key}`,
-`notifications_clear {device_id}`, `error {code, message}`.
+`notifications_clear {device_id}`, `file_incoming {transfer_id, device_id, device, name, size}`,
+`error {code, message}`.
+
+`file_incoming` (extensions only) means a phone wants to send a file; `name` is already clean. The
+extension creates `~/Descargas/.sysbridge-<transfer_id>.part` and passes it with `receive_file` on
+`files.sock`, or answers `file_reject`.
 
 Each device in `status` carries `capabilities` (from its `hello`, empty while disconnected) and
 `permissions`.
@@ -229,6 +268,22 @@ is not a JSON object with a `type` (or that ends without a newline) gets `error 
 that does not arrive within 10 s gets `error timeout`. The connection is closed after any `error`.
 
 Closing the connection (or shutting down its write side) before the result cancels the transfer.
+
+To receive a file the phone sends (after `file_incoming` on `agent.sock`), the extension passes a
+descriptor open for writing (a regular file, without `O_APPEND`) the same way:
+
+```
+→ {"type":"receive_file","transfer_id":"…"}
+← {"type":"file_done","transfer_id":"…","ok":true}   or   {"type":"file_done","transfer_id":"…","ok":false,"error":"…"}
+```
+
+The daemon writes from offset 0 with `pwrite`, and `fsync`s before `ok`. Keep the connection open
+until `file_done`: closing it cancels the transfer. With `ok`, move the `.part` to its final name;
+otherwise delete it. Errors are those of the phone's `file_result` (`bad_hash`, `incomplete`,
+`write_failed`, `timeout`, `forbidden`, `cancelled`, `no_session`…). Only the first `receive_file` for a
+transfer is used: a later one, or one for a transfer that is over, gets `file_done` with `cancelled`
+at once. A descriptor that is not a writable regular file gets `error bad_args` (the transfer keeps
+waiting for a good one).
 
 ## PAM socket (`/run/sysbridge/pam.sock`)
 

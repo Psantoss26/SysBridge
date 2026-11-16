@@ -68,6 +68,8 @@ class FakePhone:
         self.stall_files = False
         self.pause_download_at: int | None = None
         self._downloads: set[asyncio.Task] = set()
+        self._offers: dict[str, asyncio.Future] = {}  # id → file_accept o file_reject del PC
+        self.last_offer_id: str | None = None
 
     # claves
     @property
@@ -156,6 +158,41 @@ class FakePhone:
             if writer is not None:
                 writer.close()
 
+    async def offer_file(self, name: str, data: bytes, *, bad_hash=False, cut_at: int | None = None,
+                         pause_at: int | None = None) -> dict | None:
+        """Manda un archivo al PC. Devuelve el `file_reject` o el `file_result` del PC (`_closed` si el
+        PC cerró sin contestar). Con `cut_at`, cierra la conexión de datos tras esos bytes y devuelve
+        None; con `pause_at`, deja de mandar tras esos bytes y espera a que el PC conteste o cierre."""
+        id_ = self.last_offer_id = uuid.uuid4().hex[:12]
+        fut = self._offers[id_] = asyncio.get_running_loop().create_future()
+        try:
+            await self.send({"type": "file_offer", "id": id_, "name": name, "size": len(data),
+                             "mime": "application/octet-stream"})
+            reply = await asyncio.wait_for(fut, 30)
+        finally:
+            self._offers.pop(id_, None)
+        if reply["type"] != "file_accept":
+            return reply
+        reader, writer = await self.open_data(id_, reply["token"])
+        try:
+            stop = cut_at if cut_at is not None else pause_at
+            body = data if stop is None else data[:stop]
+            for i in range(0, len(body), 256 * 1024):
+                writer.write(body[i:i + 256 * 1024])
+                await writer.drain()
+            if cut_at is not None:
+                return None
+            if pause_at is None:
+                sha = hashlib.sha256(b"otra cosa" if bad_hash else data).hexdigest()
+                writer.write((json.dumps({"type": "file_end", "sha256": sha}) + "\n").encode())
+                await writer.drain()
+            line = await asyncio.wait_for(reader.readline(), 60)
+            return json.loads(line) if line else {"type": "_closed"}
+        except (ConnectionError, OSError, ssl.SSLError):
+            return {"type": "_closed"}
+        finally:
+            writer.close()
+
     @staticmethod
     async def _wait_cut(writer):
         """Sin leer (el transporte deja de recibir), espera a que el PC cierre o corte la conexión."""
@@ -239,6 +276,10 @@ class FakePhone:
                     self.log(f"recibido del PC ({msg['kind']}): {msg['content'][:80]}")
                 elif t == "permissions":
                     self.log("permisos:", msg["permissions"])
+                if t in ("file_accept", "file_reject"):
+                    fut = self._offers.get(msg.get("id"))
+                    if fut is not None and not fut.done():
+                        fut.set_result(msg)
                 await self.events.put(msg)
                 if t == "file_offer" and "files" in self.capabilities:
                     if self.reject_files:
