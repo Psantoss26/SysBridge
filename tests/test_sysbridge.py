@@ -158,6 +158,21 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         self.fds.append(fd)
         return fd
 
+    def write_tmp(self, name: str, data: bytes) -> Path:
+        """Escribe un archivo con ese nombre en una carpeta temporal y devuelve su ruta."""
+        path = Path(self.tmp.name) / "origen" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    async def run_cli(self, *args) -> tuple[int, str, str]:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, str(ROOT / "cli/sysbridge"), *map(str, args),
+            env={**os.environ, "SYSBRIDGE_RUNTIME_DIR": str(self.runtime)},
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await asyncio.wait_for(proc.communicate(), 20)
+        return proc.returncode, out.decode(), err.decode()
+
     async def send_file(self, data: bytes, **msg) -> list[dict]:
         r, w = await files_request(self.runtime, {"type": "send_file", "name": "x.bin", **msg},
                                    self.tmpfile(data))
@@ -165,6 +180,38 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
             return await read_until(r, "send_file_result")
         finally:
             w.close()
+
+    async def test_cli_send_files(self):
+        phone = await self.paired_phone()
+        a, b = self.write_tmp("a.txt", b"hola"), self.write_tmp("b.bin", os.urandom(50_000))
+        code, out, err = await self.run_cli("enviar-archivo", a, b, "/no/existe")
+        self.assertEqual(code, 1)
+        self.assertIn("✓ a.txt", out)
+        self.assertIn("✓ b.bin", out)
+        self.assertNotIn("\r", out)  # sin terminal no hay progreso
+        self.assertIn("/no/existe", err)
+        names = {(await phone.wait_event("_file_received"))["name"] for _ in range(2)}
+        self.assertEqual(names, {"a.txt", "b.bin"})
+
+    async def test_cli_send_directory_and_errors(self):
+        await self.paired_phone()
+        d = self.write_tmp("x.txt", b"x").parent
+        ok = self.write_tmp("ok.txt", b"ok")
+        code, out, err = await self.run_cli("enviar-archivo", d, ok)
+        self.assertEqual(code, 1)
+        self.assertIn(f"{d}: No es un archivo normal", err)
+        self.assertIn("✓ ok.txt", out)
+        # Sin móvil conectado el error sale con su mensaje, y con 1.
+        await self.phones[0].close()
+        await asyncio.sleep(0.2)
+        code, out, err = await self.run_cli("enviar-archivo", ok)
+        self.assertEqual(code, 1)
+        self.assertIn("ok.txt: El móvil no está conectado", err)
+
+    async def test_cli_send_ok_exit_zero(self):
+        await self.paired_phone()
+        code, out, err = await self.run_cli("enviar-archivo", self.write_tmp("z.txt", b"z"))
+        self.assertEqual((code, err), (0, ""))
 
     async def paired_phone(self, **kw) -> FakePhone:
         agent = await Agent.open(self.runtime)
