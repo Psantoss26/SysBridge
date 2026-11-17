@@ -8,9 +8,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
@@ -19,7 +16,6 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.util.Log
 import android.view.Display
-import android.view.Surface
 import android.view.WindowManager
 import androidx.core.content.IntentCompat
 import com.psantoss26.sysbridge.Link
@@ -46,7 +42,7 @@ class MirrorService : Service() {
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var channel: StreamChannel? = null
-    private var encoder: Encoder? = null
+    private var encoder: H264Encoder? = null
     private lateinit var worker: HandlerThread
     private lateinit var handler: Handler
     private var size = Size(0, 0)
@@ -90,7 +86,7 @@ class MirrorService : Service() {
             val session = runBlocking { withTimeoutOrNull(5_000) { Link.currentSession() } } ?: error("sin sesión con el PC")
             channel = StreamChannel.open(session.server, session.host, req)
             size = targetSize()
-            val enc = Encoder(size)
+            val enc = newEncoder(size)
             encoder = enc
             display = p.createVirtualDisplay(
                 "SysBridge", size.width, size.height, resources.displayMetrics.densityDpi,
@@ -131,7 +127,7 @@ class MirrorService : Service() {
         try {
             encoder?.release()
             size = next
-            val enc = Encoder(next)
+            val enc = newEncoder(next)
             encoder = enc
             d.surface = null
             d.resize(next.width, next.height, resources.displayMetrics.densityDpi)
@@ -144,6 +140,10 @@ class MirrorService : Service() {
             finish("error al girar")
         }
     }
+
+    private fun newEncoder(s: Size) = H264Encoder(s.width, s.height, req.bitrate, req.fps,
+        onPacket = { data, n, key, config, pts -> channel?.sendVideo(data, 0, n, key, config, pts) },
+        onError = { finish("no se pudo enviar") })
 
     /** Lo que el PC necesita saber de la imagen. Se repite si cambia algo (giro, control). */
     fun sendMeta() {
@@ -216,80 +216,6 @@ class MirrorService : Service() {
             .build()
     }
 
-    /** Un codificador H.264 con su superficie de entrada y su hilo de salida. */
-    private inner class Encoder(private val s: Size) {
-        private val codec: MediaCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        val surface: Surface
-        @Volatile
-        private var running = false
-        private var thread: Thread? = null
-
-        init {
-            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, s.width, s.height).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, req.bitrate)
-                setInteger(MediaFormat.KEY_FRAME_RATE, req.fps)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-                // Con la pantalla quieta no salen fotogramas: se repite el último para que el PC no se quede a medias.
-                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
-                setInteger(MediaFormat.KEY_LATENCY, 0)
-                setInteger(MediaFormat.KEY_PRIORITY, 0) // tiempo real
-                // SPS/PPS delante de cada fotograma clave: el PC se recupera tras tirar fotogramas.
-                setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1)
-            }
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            surface = codec.createInputSurface()
-        }
-
-        fun start() {
-            codec.start()
-            running = true
-            thread = Thread(::drain, "sysbridge-mirror-out").apply { start() }
-        }
-
-        private fun drain() {
-            val info = MediaCodec.BufferInfo()
-            var buf = ByteArray(256 * 1024)
-            try {
-                while (running) {
-                    val index = codec.dequeueOutputBuffer(info, 100_000)
-                    if (index < 0) continue
-                    val out = codec.getOutputBuffer(index)
-                    if (out != null && info.size > 0) {
-                        if (buf.size < info.size) buf = ByteArray(info.size * 2)
-                        out.position(info.offset)
-                        out.get(buf, 0, info.size)
-                        val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-                        val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                        channel?.sendVideo(buf, 0, info.size, key, config, info.presentationTimeUs)
-                    }
-                    codec.releaseOutputBuffer(index, false)
-                }
-            } catch (e: IllegalStateException) {
-                // el codificador se liberó (giro o fin)
-            } catch (e: Exception) {
-                Log.i(TAG, "envío de la pantalla cortado: ${e.message}")
-                if (running) finish("no se pudo enviar")
-            }
-        }
-
-        fun requestKeyframe() = runCatching {
-            codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
-        }
-
-        fun setBitrate(bps: Int) = runCatching {
-            codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps) })
-        }
-
-        fun release() {
-            running = false
-            thread?.join(500)
-            runCatching { codec.stop() }
-            runCatching { codec.release() }
-            surface.release()
-        }
-    }
-
     companion object {
         private const val TAG = "SysBridge"
         private const val EXTRA_REQUEST = "request"
@@ -315,14 +241,14 @@ class MirrorService : Service() {
 
         fun requestBundle(r: StreamRequest) = Bundle().apply {
             putString("id", r.id); putString("kind", r.kind); putString("token", r.token)
-            putInt("max_size", r.maxSize); putInt("fps", r.fps); putInt("bitrate", r.bitrate)
+            putInt("max_size", r.maxSize); putInt("fps", r.fps); putInt("bitrate", r.bitrate); putString("facing", r.facing)
         }
 
         fun requestFrom(b: Bundle): StreamRequest? {
             val id = b.getString("id") ?: return null
             val token = b.getString("token") ?: return null
             return StreamRequest(id, b.getString("kind") ?: "screen", token,
-                b.getInt("max_size", 1080), b.getInt("fps", 30), b.getInt("bitrate", 6_000_000))
+                b.getInt("max_size", 1080), b.getInt("fps", 30), b.getInt("bitrate", 6_000_000), b.getString("facing") ?: "back")
         }
     }
 }

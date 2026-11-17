@@ -65,7 +65,7 @@ sealed interface LinkState {
 object Link {
     private const val TAG = "SysBridge"
     /** Lo que la app sabe hacer cuando el PC se lo pide; va en el hello. */
-    private val CAPABILITIES = listOf("ring", "share", "notifications", "files", "screen", "sms", "contacts", "clipboard")
+    private val CAPABILITIES = listOf("ring", "share", "notifications", "files", "screen", "sms", "contacts", "clipboard", "fs", "gallery", "camera")
     private lateinit var ctx: Context
     lateinit var prefs: Prefs
         private set

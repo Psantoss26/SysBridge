@@ -65,6 +65,21 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("contacts_share", false)
         set(v) = sp.edit().putBoolean("contacts_share", v).apply()
 
+    /** «Archivos del móvil en el PC» (explorador del panel; apagado de serie). */
+    var filesShare: Boolean
+        get() = sp.getBoolean("files_share", false)
+        set(v) = sp.edit().putBoolean("files_share", v).apply()
+
+    /** «Fotos en el PC» (apagado de serie). */
+    var galleryShare: Boolean
+        get() = sp.getBoolean("gallery_share", false)
+        set(v) = sp.edit().putBoolean("gallery_share", v).apply()
+
+    /** «Cámara como webcam del PC» (apagado de serie). */
+    var cameraShare: Boolean
+        get() = sp.getBoolean("camera_share", false)
+        set(v) = sp.edit().putBoolean("camera_share", v).apply()
+
     /** Copiar en el móvil lo que se copia en el PC (si el PC lo manda). */
     var clipboardReceive: Boolean
         get() = sp.getBoolean("clipboard_receive", true)

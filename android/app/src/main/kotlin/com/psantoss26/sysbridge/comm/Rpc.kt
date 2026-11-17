@@ -38,6 +38,8 @@ object Rpc {
                 buildJsonObject { put("type", "rpc_result"); put("id", id); put("ok", true); put("data", data) }
             } catch (e: Failure) {
                 error(id, e.code)
+            } catch (e: PhoneFiles.Failure) {
+                error(id, e.code)
             } catch (e: SecurityException) {
                 error(id, "no_permission")
             } catch (e: Exception) {
@@ -90,6 +92,57 @@ object Rpc {
             Sms.send(ctx, address, body)
             JsonObject(emptyMap())
         }
+        "fs_list" -> {
+            needFiles()
+            buildJsonObject {
+                putJsonArray("entries") {
+                    PhoneFiles.list(p.str("path") ?: "").forEach { e ->
+                        add(buildJsonObject {
+                            put("name", e.name); put("dir", e.dir); put("size", e.size); put("mtime", e.mtime)
+                            e.mime?.let { put("mime", it) }
+                        })
+                    }
+                }
+            }
+        }
+        "fs_thumb" -> {
+            needFiles()
+            buildJsonObject { put("jpeg", PhoneFiles.thumb(p.str("path") ?: throw Failure("bad_args"))) }
+        }
+        "fs_get" -> {
+            needFiles()
+            PhoneFiles.get(ctx, p.str("path") ?: throw Failure("bad_args"))
+            JsonObject(emptyMap())
+        }
+        "fs_rename" -> {
+            needFiles()
+            val path = PhoneFiles.rename(p.str("path") ?: throw Failure("bad_args"), p.str("name") ?: throw Failure("bad_args"))
+            buildJsonObject { put("path", path) }
+        }
+        "fs_delete" -> {
+            needFiles()
+            PhoneFiles.delete(p.str("path") ?: throw Failure("bad_args"))
+            JsonObject(emptyMap())
+        }
+        "gallery_recent" -> {
+            needGallery(ctx)
+            val items = Gallery.recent(ctx, (p.int("limit") ?: 30).coerceIn(1, 60), p.long("before"))
+            buildJsonObject {
+                putJsonArray("items") {
+                    items.forEach { i ->
+                        add(buildJsonObject {
+                            put("id", i.id); put("name", i.name); put("date", i.date); put("mime", i.mime)
+                            put("size", i.size); put("video", i.video); i.thumb?.let { put("thumb", it) }
+                        })
+                    }
+                }
+            }
+        }
+        "gallery_get" -> {
+            needGallery(ctx)
+            Gallery.get(ctx, p.long("id") ?: throw Failure("bad_args"))
+            JsonObject(emptyMap())
+        }
         "contacts_search" -> {
             if (!Link.prefs.contactsShare) throw Failure("disabled")
             if (!Contacts.allowed(ctx)) throw Failure("no_permission")
@@ -106,6 +159,16 @@ object Rpc {
             }
         }
         else -> throw Failure("unsupported")
+    }
+
+    private fun needFiles() {
+        if (!Link.prefs.filesShare) throw Failure("disabled")
+        if (!PhoneFiles.allowed()) throw Failure("no_permission")
+    }
+
+    private fun needGallery(ctx: Context) {
+        if (!Link.prefs.galleryShare) throw Failure("disabled")
+        if (!Gallery.allowed(ctx)) throw Failure("no_permission")
     }
 
     private fun needSms(ctx: Context) {

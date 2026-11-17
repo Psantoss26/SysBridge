@@ -15,6 +15,8 @@ data class StreamRequest(
     val maxSize: Int,
     val fps: Int,
     val bitrate: Int,
+    /** Solo la cámara: `back` o `front`. */
+    val facing: String = "back",
 ) {
     companion object {
         fun parse(msg: JsonObject): StreamRequest? {
@@ -27,6 +29,7 @@ data class StreamRequest(
                 maxSize = (msg.int("max_size") ?: 1080).coerceIn(240, 2560),
                 fps = (msg.int("fps") ?: 30).coerceIn(5, 60),
                 bitrate = (msg.int("bitrate") ?: 6_000_000).coerceIn(500_000, 20_000_000),
+                facing = if (msg.str("facing") == "front") "front" else "back",
             )
         }
     }

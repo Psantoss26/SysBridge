@@ -277,4 +277,17 @@
     <string name="clipboard_receive">Recibir el portapapeles del PC</string>
     <string name="clipboard_receive_why">Lo que copias en el PC se copia aquí (si en el PC está activado)</string>
     <string name="android_permission_missing">Android no ha dado el permiso: actívalo en los ajustes de la app</string>
+
+    <!-- Fase 4: archivos, fotos y cámara -->
+    <string name="camera_ask_title">%1$s quiere usar tu cámara</string>
+    <string name="camera_ask_text">Toca para usarla como webcam del PC.</string>
+    <string name="camera_live_title">%1$s está usando tu cámara</string>
+    <string name="media_section">Archivos, fotos y cámara</string>
+    <string name="media_section_text">Lo que el panel del PC puede ver y usar. Apagado de serie.</string>
+    <string name="files_share">Archivos del móvil en el PC</string>
+    <string name="files_share_why">Recorrer las carpetas, traer, renombrar y borrar desde el panel (Android pide «Acceso a todos los archivos»)</string>
+    <string name="gallery_share">Fotos en el PC</string>
+    <string name="gallery_share_why">Las últimas fotos y vídeos, para traerlos al PC</string>
+    <string name="camera_share">Cámara como webcam del PC</string>
+    <string name="camera_share_why">El PC la pide y aquí aparece un aviso para aceptar</string>
 </resources>

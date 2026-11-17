@@ -265,4 +265,16 @@
     <string name="clipboard_receive">Receive the PC\'s clipboard</string>
     <string name="clipboard_receive_why">What you copy on the PC is copied here (if the PC has it switched on)</string>
     <string name="android_permission_missing">Android did not grant the permission: allow it in the app settings</string>
+
+    <string name="camera_ask_title">%1$s wants to use your camera</string>
+    <string name="camera_ask_text">Tap to use it as the PC\'s webcam.</string>
+    <string name="camera_live_title">%1$s is using your camera</string>
+    <string name="media_section">Files, photos and camera</string>
+    <string name="media_section_text">What the PC panel may see and use. Off by default.</string>
+    <string name="files_share">Phone files on the PC</string>
+    <string name="files_share_why">Browse folders, fetch, rename and delete from the panel (Android asks for \"All files access\")</string>
+    <string name="gallery_share">Photos on the PC</string>
+    <string name="gallery_share_why">The latest photos and videos, to bring them to the PC</string>
+    <string name="camera_share">Camera as the PC\'s webcam</string>
+    <string name="camera_share_why">The PC asks for it and a notice here lets you accept</string>
 </resources>

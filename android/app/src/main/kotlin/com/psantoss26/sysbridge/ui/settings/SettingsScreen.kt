@@ -36,6 +36,8 @@ import android.content.Intent
 import android.provider.Settings
 import com.psantoss26.sysbridge.mirror.ControlService
 import com.psantoss26.sysbridge.comm.Contacts
+import com.psantoss26.sysbridge.comm.Gallery
+import com.psantoss26.sysbridge.comm.PhoneFiles
 import com.psantoss26.sysbridge.comm.Sms
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -166,6 +168,7 @@ fun SettingsScreen(state: LinkState) {
             }
             item { ScreenSettings() }
             item { CommSettings() }
+            item { MediaSettings() }
             item { RingSettings() }
             item {
                 SectionCard(stringResource(R.string.about)) {
@@ -283,6 +286,53 @@ private fun CommSettings() {
         SwitchRow(stringResource(R.string.clipboard_receive), stringResource(R.string.clipboard_receive_why), clip) {
             clip = it
             Link.prefs.clipboardReceive = it
+        }
+    }
+}
+
+/** Archivos (acceso a todos los archivos, en los ajustes de Android), fotos y cámara; apagados de serie. */
+@Composable
+private fun MediaSettings() {
+    val ctx = LocalContext.current
+    var files by remember { mutableStateOf(Link.prefs.filesShare && PhoneFiles.allowed()) }
+    var gallery by remember { mutableStateOf(Link.prefs.galleryShare && Gallery.allowed(ctx)) }
+    var camera by remember { mutableStateOf(Link.prefs.cameraShare) }
+    var waitingFiles by remember { mutableStateOf(false) }
+    // Al volver de los ajustes de Android, se mira si dio el acceso a todos los archivos.
+    LifecycleResumeEffect(Unit) {
+        if (waitingFiles) {
+            waitingFiles = false
+            files = PhoneFiles.allowed()
+            Link.prefs.filesShare = files
+            if (!files) Toast.makeText(ctx, R.string.android_permission_missing, Toast.LENGTH_LONG).show()
+        }
+        onPauseOrDispose { }
+    }
+    val askGallery = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+        gallery = Gallery.allowed(ctx)
+        Link.prefs.galleryShare = gallery
+        if (!gallery) Toast.makeText(ctx, R.string.android_permission_missing, Toast.LENGTH_LONG).show()
+    }
+    SectionCard(stringResource(R.string.media_section)) {
+        Text(stringResource(R.string.media_section_text), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SwitchRow(stringResource(R.string.files_share), stringResource(R.string.files_share_why), files) { on ->
+            if (on && !PhoneFiles.allowed()) {
+                waitingFiles = true
+                runCatching {
+                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        android.net.Uri.parse("package:${ctx.packageName}")))
+                }.onFailure { ctx.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+            } else { files = on; Link.prefs.filesShare = on }
+        }
+        SwitchRow(stringResource(R.string.gallery_share), stringResource(R.string.gallery_share_why), gallery) { on ->
+            if (on && !Gallery.allowed(ctx)) askGallery.launch(Gallery.PERMISSIONS)
+            else { gallery = on; Link.prefs.galleryShare = on }
+        }
+        SwitchRow(stringResource(R.string.camera_share), stringResource(R.string.camera_share_why), camera) {
+            camera = it
+            Link.prefs.cameraShare = it
+            if (!it) com.psantoss26.sysbridge.mirror.CameraService.stop(ctx)
         }
     }
 }

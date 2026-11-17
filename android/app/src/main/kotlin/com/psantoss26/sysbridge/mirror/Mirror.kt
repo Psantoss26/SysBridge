@@ -50,10 +50,11 @@ object Mirror {
 
     fun onRequest(ctx: Context, msg: JsonObject) {
         val req = StreamRequest.parse(msg) ?: return
-        val busy = _live.value || pending.value?.let { !it.expired } == true
+        val busy = _live.value || CameraService.current != null || pending.value?.let { !it.expired } == true
         val error = when {
-            req.kind != "screen" -> "unsupported"
-            !Link.prefs.screenShare -> "disabled"
+            req.kind != "screen" && req.kind != "camera" -> "unsupported"
+            req.kind == "screen" && !Link.prefs.screenShare -> "disabled"
+            req.kind == "camera" && !Link.prefs.cameraShare -> "disabled"
             busy -> "busy"
             else -> null
         }
@@ -71,6 +72,7 @@ object Mirror {
         if (id == null) return
         if (pending.value?.req?.id == id) clearAsk(ctx)
         if (MirrorService.currentId == id) MirrorService.stop(ctx)
+        if (CameraService.currentId == id) CameraService.stop(ctx)
     }
 
     /** La petición que espera el diálogo de Android, si sigue en pie; se queda con ella. */
@@ -96,8 +98,10 @@ object Mirror {
 
     private fun notifyAsk(ctx: Context, req: StreamRequest) {
         val pc = Link.server?.name ?: ctx.getString(R.string.pc_default_name)
+        val camera = req.kind == "camera"
+        val target = if (camera) CameraConsentActivity::class.java else MirrorConsentActivity::class.java
         val open = PendingIntent.getActivity(
-            ctx, 30, Intent(ctx, MirrorConsentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            ctx, 30, Intent(ctx, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val deny = PendingIntent.getBroadcast(
@@ -106,8 +110,8 @@ object Mirror {
         )
         val n = Notification.Builder(ctx, SysBridgeApp.CH_MIRROR)
             .setSmallIcon(R.drawable.ic_screen)
-            .setContentTitle(ctx.getString(R.string.mirror_ask_title, pc))
-            .setContentText(ctx.getString(R.string.mirror_ask_text))
+            .setContentTitle(ctx.getString(if (camera) R.string.camera_ask_title else R.string.mirror_ask_title, pc))
+            .setContentText(ctx.getString(if (camera) R.string.camera_ask_text else R.string.mirror_ask_text))
             .setCategory(Notification.CATEGORY_CALL)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, ctx.getString(R.string.mirror_share), open).build())
@@ -124,7 +128,10 @@ class MirrorReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Mirror.ACTION_DENY -> intent.getStringExtra(Mirror.EXTRA_ID)?.let { Mirror.reject(context, it, "denied") }
-            Mirror.ACTION_STOP -> MirrorService.stop(context)
+            Mirror.ACTION_STOP -> {
+                MirrorService.stop(context)
+                CameraService.stop(context)
+            }
         }
     }
 }

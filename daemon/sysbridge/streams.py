@@ -35,7 +35,7 @@ MAX_TEXT = 1000
 BITRATE = (500_000, 20_000_000)
 SIZE = (240, 2560)
 FPS = (5, 60)
-REJECT_ERRORS = ("denied", "disabled", "busy", "unsupported", "failed")
+REJECT_ERRORS = ("denied", "disabled", "busy", "unsupported", "failed", "no_permission")
 
 
 def _num(v, lo: float, hi: float) -> float | None:
