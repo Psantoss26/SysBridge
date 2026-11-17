@@ -1,9 +1,23 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     // Capturas de las pantallas en la JVM (Robolectric): ./gradlew :app:recordRoborazziDebug
     id("io.github.takahirom.roborazzi")
+}
+
+// Firma de la APK de release: keystore.properties (no se sube al repo; ver tools/crear-clave-apk.sh) o
+// variables de entorno SYSBRIDGE_KEYSTORE, SYSBRIDGE_KEYSTORE_PASSWORD, SYSBRIDGE_KEY_ALIAS y
+// SYSBRIDGE_KEY_PASSWORD. Sin ellas, assembleRelease deja una APK sin firmar.
+val signing = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+    System.getenv("SYSBRIDGE_KEYSTORE")?.let { setProperty("storeFile", it) }
+    System.getenv("SYSBRIDGE_KEYSTORE_PASSWORD")?.let { setProperty("storePassword", it) }
+    System.getenv("SYSBRIDGE_KEY_ALIAS")?.let { setProperty("keyAlias", it) }
+    System.getenv("SYSBRIDGE_KEY_PASSWORD")?.let { setProperty("keyPassword", it) }
 }
 
 android {
@@ -18,10 +32,21 @@ android {
         versionName = "0.9.0"
     }
 
+    signingConfigs {
+        if (signing.getProperty("storeFile") != null) create("release") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
     compileOptions {
