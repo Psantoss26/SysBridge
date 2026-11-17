@@ -290,4 +290,30 @@
     <string name="gallery_share_why">Las últimas fotos y vídeos, para traerlos al PC</string>
     <string name="camera_share">Cámara como webcam del PC</string>
     <string name="camera_share_why">El PC la pide y aquí aparece un aviso para aceptar</string>
+
+    <!-- Fase 5 -->
+    <string name="hist_file_in">Recibido del PC: %1$s</string>
+    <string name="hist_file_out">Enviado al PC: %1$s</string>
+    <string name="hist_link_in">Del PC: %1$s</string>
+    <string name="hist_sms_out">SMS mandado desde el PC a %1$s</string>
+    <string name="hist_renamed">El PC renombró %1$s → %2$s</string>
+    <string name="hist_deleted">El PC borró %1$s</string>
+    <string name="hist_screen">%1$s vio la pantalla</string>
+    <string name="hist_camera">%1$s usó la cámara</string>
+    <string name="hist_unlock_ok">%1$s desbloqueado con la huella</string>
+    <string name="hist_unlock_no">Desbloqueo de %1$s rechazado</string>
+    <string name="activity">Actividad</string>
+    <string name="activity_text">Lo que el PC ha hecho con este móvil</string>
+    <string name="activity_empty">Todavía no ha pasado nada.</string>
+    <string name="clear">Borrar</string>
+    <string name="pcs">PCs emparejados</string>
+    <string name="pcs_text">El móvil se conecta a uno cada vez. Toca otro para cambiar.</string>
+    <string name="add_pc">Añadir otro PC</string>
+    <string name="active_pc">En uso</string>
+    <string name="dnd_sync">No molestar a la vez con el PC</string>
+    <string name="dnd_sync_why">El No molestar del PC se aplica aquí (Android pide «Acceso a No molestar»)</string>
+    <string name="ring_flash">Linterna al buscar el móvil</string>
+    <string name="ring_flash_why">Parpadea mientras suena</string>
+    <string name="tile_media">Reproducir/pausar en el PC</string>
+    <string name="widget_description">Estado del PC y botones rápidos</string>
 </resources>

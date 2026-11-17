@@ -76,8 +76,15 @@ private val POWER = listOf(
 
 /** Órdenes al PC. Solo se ve lo que el PC permite a este móvil; Touchpad y Presentación abren su pantalla. */
 @Composable
-fun ControlScreen(state: LinkState) {
+fun ControlScreen(state: LinkState, open: String? = null, onOpened: () -> Unit = {}) {
     var sub by rememberSaveable { mutableStateOf<Sub?>(null) }
+    androidx.compose.runtime.LaunchedEffect(open) {
+        when (open) {
+            "touchpad" -> sub = Sub.TOUCHPAD
+            "presenter" -> sub = Sub.PRESENTER
+        }
+        if (open != null) onOpened()
+    }
     val media by Link.media.collectAsStateWithLifecycle()
     val macros by Link.macros.collectAsStateWithLifecycle()
     // Lo que suena en el PC solo se pide con esta pantalla a la vista.

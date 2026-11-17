@@ -43,7 +43,10 @@ class SysBridgeService : Service() {
             stopSelf()
             return
         }
-        registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        // Batería, y también «No molestar» (para el PC, y sincronizarlo si se pidió).
+        registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
+            addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+        })
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         registered = true
         watcher = Link.scope.launch {

@@ -16,6 +16,7 @@ import com.psantoss26.sysbridge.core.ServerConfig
 import com.psantoss26.sysbridge.core.Session
 import com.psantoss26.sysbridge.core.permissionFor
 import com.psantoss26.sysbridge.core.int
+import com.psantoss26.sysbridge.core.bool
 import com.psantoss26.sysbridge.core.str
 import com.psantoss26.sysbridge.core.type
 import kotlinx.coroutines.CancellationException
@@ -29,6 +30,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,7 +68,7 @@ sealed interface LinkState {
 object Link {
     private const val TAG = "SysBridge"
     /** Lo que la app sabe hacer cuando el PC se lo pide; va en el hello. */
-    private val CAPABILITIES = listOf("ring", "share", "notifications", "files", "screen", "sms", "contacts", "clipboard", "fs", "gallery", "camera")
+    private val CAPABILITIES = listOf("ring", "share", "notifications", "files", "screen", "sms", "contacts", "clipboard", "fs", "gallery", "camera", "dnd")
     private lateinit var ctx: Context
     lateinit var prefs: Prefs
         private set
@@ -83,6 +86,9 @@ object Link {
     private val _macros = MutableStateFlow<List<com.psantoss26.sysbridge.core.Macro>>(emptyList())
     val macros: StateFlow<List<com.psantoss26.sysbridge.core.Macro>> = _macros
     private val mediaWatchers = AtomicInteger()
+    /** Los PCs emparejados (para Ajustes). */
+    private val _pcs = MutableStateFlow<List<ServerConfig>>(emptyList())
+    val pcs: StateFlow<List<ServerConfig>> = _pcs
 
     @Volatile
     private var session: Session? = null
@@ -95,9 +101,15 @@ object Link {
     fun init(c: Context) {
         ctx = c.applicationContext
         prefs = Prefs(ctx)
+        History.init(ctx)
+        _pcs.value = prefs.servers
         if (prefs.server == null) _state.value = LinkState.Unpaired
         scope.launch { notifSender() }
         scope.launch { inputSender() }
+        // El widget de inicio sigue la conexión (solo cuando cambia de tipo: conectado, buscando…).
+        scope.launch {
+            state.map { it::class }.distinctUntilChanged().collect { com.psantoss26.sysbridge.widget.PcWidget.refresh(ctx) }
+        }
     }
 
     val paired get() = prefs.server != null
@@ -149,12 +161,14 @@ object Link {
             val server = prefs.server ?: break
             if (_state.value !is LinkState.Connecting) _state.value = LinkState.Connecting(null, everConnected)
             var error: String? = null
+            var mine: Session? = null
             try {
                 val found = if (failures > 0) Discovery.find(ctx, server.serverId) else emptyList()
                 if (found.isNotEmpty() && !server.hosts.containsAll(found))
                     prefs.server = server.copy(hosts = (found + server.hosts).distinct().take(8))
                 val hosts = (listOfNotNull(prefs.lastHost) + found + server.hosts).distinct()
                 val s = SysBridge.connect(server, prefs.deviceId, Keys.identity(), BuildConfig.VERSION_NAME, hosts, CAPABILITIES)
+                mine = s
                 session = s
                 failures = 0
                 backoff = 1_000L
@@ -180,9 +194,12 @@ object Link {
             } catch (e: Exception) {
                 error = e.message ?: e.javaClass.simpleName
             } finally {
-                session = null
-                _metrics.value = null
-                _media.value = null
+                // Al cambiar de PC, el bucle nuevo puede haber puesto ya su sesión: no se pisa.
+                if (session === mine) {
+                    session = null
+                    _metrics.value = null
+                    _media.value = null
+                }
             }
             if (!paired) break
             failures++
@@ -209,6 +226,7 @@ object Link {
             "unpaired" -> forgetLocal()
             "unlock_request" -> Unlock.onRequest(ctx, msg)
             "stream_request" -> com.psantoss26.sysbridge.mirror.Mirror.onRequest(ctx, msg)
+            "dnd" -> msg.bool("on")?.let { on -> applyDnd(on) }
             "rpc" -> session?.let { s -> scope.launch { com.psantoss26.sysbridge.comm.Rpc.handle(ctx, s, msg) } }
             "clipboard" -> if (prefs.clipboardReceive) msg.str("text")?.let { text ->
                 withContext(Dispatchers.Main) { com.psantoss26.sysbridge.comm.PhoneClipboard.set(ctx, text, prefs.server?.name) }
@@ -283,7 +301,7 @@ object Link {
         val now = PhoneState.read(ctx)
         if (now == sentState) return
         sentState = now
-        scope.launch { runCatching { s.phoneState(now.battery, now.charging, now.network, null) } }
+        scope.launch { runCatching { s.send(now.toJson()) } }
     }
 
     /**
@@ -322,8 +340,10 @@ object Link {
 
     suspend fun pair(info: PairInfo) = withContext(Dispatchers.IO) {
         stop()
-        Keys.createIdentity()
-        val unlockKey = Keys.createUnlockKey(ctx)
+        // Con otro PC ya emparejado, las claves se reutilizan: regenerarlas lo dejaría fuera.
+        val reuse = prefs.servers.any { it.serverId != info.server.serverId } && Keys.hasIdentity()
+        if (!reuse) Keys.createIdentity()
+        val unlockKey = if (reuse) Keys.unlockPublicKey() else Keys.createUnlockKey(ctx)
         val device = DeviceInfo(
             id = prefs.deviceId,
             name = Settings.Global.getString(ctx.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL,
@@ -333,13 +353,17 @@ object Link {
         val s = try {
             SysBridge.pair(info, device, Keys.identity(), unlockKey, BuildConfig.VERSION_NAME)
         } catch (e: Exception) {
-            Keys.deleteAll()
+            if (!reuse) Keys.deleteAll()
+            if (reuse) start() // se sigue con el PC que había
             throw e
         }
         s.close() // el servicio abre la suya
         prefs.server = s.server
         prefs.lastHost = s.host
         prefs.unlockKey = unlockKey != null
+        _metrics.value = null
+        _media.value = null
+        _pcs.value = prefs.servers
         _state.value = LinkState.Stopped
         ensureRunning()
     }
@@ -355,6 +379,20 @@ object Link {
     suspend fun unpair() {
         session?.let { s -> runCatching { withTimeout(3_000) { s.unpair() } } }
         forgetLocal()
+    }
+
+    /**
+     * «No molestar» que llega del PC: solo con el interruptor de la app y el permiso de Android
+     * («Acceso a No molestar»). Encendido = solo prioritarios, como el botón de Ajustes rápidos.
+     */
+    private fun applyDnd(on: Boolean) {
+        if (!prefs.dndSync) return
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        if (!nm.isNotificationPolicyAccessGranted) return
+        runCatching {
+            nm.setInterruptionFilter(if (on) android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY
+            else android.app.NotificationManager.INTERRUPTION_FILTER_ALL)
+        }
     }
 
     /** Un evento del móvil para el PC (p. ej. `sms_received`); sin conexión se pierde. */
@@ -375,14 +413,34 @@ object Link {
         targets.isNotEmpty() && runCatching { com.psantoss26.sysbridge.core.WakeOnLan.wake(targets) > 0 }.getOrDefault(false)
     }
 
+    /** Cambia de PC: se desconecta del actual y se conecta al elegido. */
+    fun switchTo(serverId: String) {
+        if (serverId == prefs.activeId || prefs.servers.none { it.serverId == serverId }) return
+        stop()
+        prefs.activeId = serverId
+        _metrics.value = null
+        _media.value = null
+        _macros.value = emptyList()
+        _state.value = LinkState.Connecting(null)
+        ensureRunning()
+    }
+
+    /** Olvida el PC activo. Si quedan otros, se pasa al siguiente; si no, también se borran las claves. */
     private fun forgetLocal() {
         Log.i(TAG, "emparejado borrado")
-        prefs.forget()
-        Keys.deleteAll()
-        _metrics.value = null
-        _macros.value = emptyList()
-        _state.value = LinkState.Unpaired
-        ctx.stopService(Intent(ctx, SysBridgeService::class.java))
         stop()
+        prefs.forget()
+        _metrics.value = null
+        _media.value = null
+        _macros.value = emptyList()
+        _pcs.value = prefs.servers
+        if (prefs.servers.isEmpty()) {
+            Keys.deleteAll()
+            _state.value = LinkState.Unpaired
+            ctx.stopService(Intent(ctx, SysBridgeService::class.java))
+        } else {
+            _state.value = LinkState.Connecting(null)
+            ensureRunning()
+        }
     }
 }

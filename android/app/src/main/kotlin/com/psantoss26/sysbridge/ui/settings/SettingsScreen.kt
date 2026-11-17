@@ -35,6 +35,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import android.provider.Settings
 import com.psantoss26.sysbridge.mirror.ControlService
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.psantoss26.sysbridge.comm.Contacts
 import com.psantoss26.sysbridge.comm.Gallery
 import com.psantoss26.sysbridge.comm.PhoneFiles
@@ -74,8 +78,16 @@ import kotlin.math.roundToInt
 /** Ajustes: el PC emparejado, los permisos que necesita la app, buscar el móvil y acerca de. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(state: LinkState) {
+fun SettingsScreen(state: LinkState, onAddPc: () -> Unit = {}) {
+    var showActivity by rememberSaveable { mutableStateOf(false) }
+    if (showActivity) {
+        ActivityScreen { showActivity = false }
+        return
+    }
     val ctx = LocalContext.current
+    val pcsChanged by Link.pcs.collectAsStateWithLifecycle()
+    // La lista sale de las preferencias: se vuelve a leer al emparejar, olvidar o cambiar de PC.
+    val pcs = remember(pcsChanged, state) { Link.prefs.servers }
     val scope = rememberCoroutineScope()
     var perms by remember { mutableStateOf(appPermissions(ctx)) }
     var confirmUnpair by remember { mutableStateOf(false) }
@@ -117,7 +129,35 @@ fun SettingsScreen(state: LinkState) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    if (pcs.size > 1) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(stringResource(R.string.pcs), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.pcs_text), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        pcs.forEach { pc ->
+                            val active = pc.serverId == server?.serverId
+                            Row(
+                                Modifier.fillMaxWidth().selectable(selected = active, role = Role.RadioButton,
+                                    onClick = { Link.switchTo(pc.serverId) }).padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = active, onClick = null)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(pc.name, style = MaterialTheme.typography.bodyLarge)
+                                    Text(if (active) stringResource(R.string.active_pc) else pc.user,
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(16.dp))
+                    OutlinedButton(onClick = onAddPc, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.Add, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.add_pc))
+                    }
+                    Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = { confirmUnpair = true }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.LinkOff, null, tint = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.width(8.dp))
@@ -169,6 +209,7 @@ fun SettingsScreen(state: LinkState) {
             item { ScreenSettings() }
             item { CommSettings() }
             item { MediaSettings() }
+            item { ActivityCard { showActivity = true } }
             item { RingSettings() }
             item {
                 SectionCard(stringResource(R.string.about)) {
@@ -262,6 +303,16 @@ private fun CommSettings() {
     var sms by remember { mutableStateOf(Link.prefs.smsShare && Sms.allowed(ctx)) }
     var contacts by remember { mutableStateOf(Link.prefs.contactsShare && Contacts.allowed(ctx)) }
     var clip by remember { mutableStateOf(Link.prefs.clipboardReceive) }
+    var dnd by remember { mutableStateOf(Link.prefs.dndSync) }
+    var waitingDnd by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        if (waitingDnd) {
+            waitingDnd = false
+            dnd = ctx.getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted
+            Link.prefs.dndSync = dnd
+        }
+        onPauseOrDispose { }
+    }
     val askSms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         sms = res.values.all { it }
         Link.prefs.smsShare = sms
@@ -286,6 +337,13 @@ private fun CommSettings() {
         SwitchRow(stringResource(R.string.clipboard_receive), stringResource(R.string.clipboard_receive_why), clip) {
             clip = it
             Link.prefs.clipboardReceive = it
+        }
+        SwitchRow(stringResource(R.string.dnd_sync), stringResource(R.string.dnd_sync_why), dnd) { on ->
+            val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+            if (on && !nm.isNotificationPolicyAccessGranted) {
+                waitingDnd = true
+                runCatching { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+            } else { dnd = on; Link.prefs.dndSync = on }
         }
     }
 }
@@ -362,6 +420,7 @@ private fun RingSettings() {
     var seconds by remember { mutableFloatStateOf(Link.prefs.ringSeconds.toFloat()) }
     var volume by remember { mutableFloatStateOf(Link.prefs.ringVolume.toFloat()) }
     var testing by remember { mutableStateOf(false) }
+    var flash by remember { mutableStateOf(Link.prefs.ringFlash) }
     fun save() {
         Link.prefs.ringSeconds = seconds.roundToInt()
         Link.prefs.ringVolume = volume.roundToInt()
@@ -383,6 +442,10 @@ private fun RingSettings() {
             value = volume, onValueChange = { volume = it }, onValueChangeFinished = ::save,
             valueRange = Prefs.RING_VOLUME.first.toFloat()..Prefs.RING_VOLUME.last.toFloat(),
         )
+        SwitchRow(stringResource(R.string.ring_flash), stringResource(R.string.ring_flash_why), flash) {
+            flash = it
+            Link.prefs.ringFlash = it
+        }
         TextButton(onClick = {
             if (testing) Ringer.stop(ctx) else {
                 save()

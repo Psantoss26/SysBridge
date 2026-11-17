@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.AlertDialog
@@ -44,7 +47,13 @@ import com.psantoss26.sysbridge.core.PairInfo
 import kotlinx.coroutines.launch
 
 @Composable
-fun PairScreen(incoming: String?, onLinkUsed: () -> Unit) {
+fun PairScreen(
+    incoming: String?,
+    onLinkUsed: () -> Unit,
+    /** Con otro PC ya emparejado: volver sin emparejar. */
+    onCancel: (() -> Unit)? = null,
+    onPaired: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -63,6 +72,7 @@ fun PairScreen(incoming: String?, onLinkUsed: () -> Unit) {
         scope.launch {
             try {
                 Link.pair(info)
+                onPaired()
             } catch (e: Exception) {
                 error = e.message ?: ctx.getString(R.string.pair_failed)
             } finally {
@@ -99,6 +109,14 @@ fun PairScreen(incoming: String?, onLinkUsed: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (onCancel != null) {
+                androidx.activity.compose.BackHandler(onBack = onCancel)
+                Row(Modifier.fillMaxWidth()) {
+                    IconButton(onClick = onCancel) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.cancel))
+                    }
+                }
+            }
             Spacer(Modifier.height(32.dp))
             Icon(Icons.Rounded.Devices, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
             Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.headlineMedium)

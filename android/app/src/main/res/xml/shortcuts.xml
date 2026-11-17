@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Accesos directos al mantener pulsado el icono de la app. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="touchpad" android:enabled="true" android:icon="@drawable/ic_link"
+        android:shortcutShortLabel="@string/touchpad">
+        <intent android:action="android.intent.action.VIEW" android:data="sysbridge://open/touchpad"
+            android:targetPackage="com.psantoss26.sysbridge" android:targetClass="com.psantoss26.sysbridge.ui.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="presenter" android:enabled="true" android:icon="@drawable/ic_play"
+        android:shortcutShortLabel="@string/presenter">
+        <intent android:action="android.intent.action.VIEW" android:data="sysbridge://open/presenter"
+            android:targetPackage="com.psantoss26.sysbridge" android:targetClass="com.psantoss26.sysbridge.ui.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="files" android:enabled="true" android:icon="@drawable/ic_clipboard"
+        android:shortcutShortLabel="@string/nav_files">
+        <intent android:action="android.intent.action.VIEW" android:data="sysbridge://open/files"
+            android:targetPackage="com.psantoss26.sysbridge" android:targetClass="com.psantoss26.sysbridge.ui.MainActivity" />
+    </shortcut>
+</shortcuts>

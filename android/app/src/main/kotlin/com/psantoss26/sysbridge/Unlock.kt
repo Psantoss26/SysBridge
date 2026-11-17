@@ -78,6 +78,7 @@ object Unlock {
     /** Responde al PC y olvida la petición. [signature] `null` = rechazada. */
     fun answer(ctx: Context, req: Request, signature: ByteArray?) {
         clear(ctx)
+        History.add(History.Kind.UNLOCK, if (signature != null) R.string.hist_unlock_ok else R.string.hist_unlock_no, req.host)
         Link.scope.launch { Link.answerUnlock(req.id, signature) }
     }
 

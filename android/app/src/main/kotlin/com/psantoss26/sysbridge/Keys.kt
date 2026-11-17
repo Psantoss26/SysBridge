@@ -31,6 +31,12 @@ object Keys {
 
     fun createIdentity(): ByteArray = generate(IDENTITY) { }
 
+    /** Hay ya identidad (de otro PC emparejado): se reutiliza, que cada PC tiene su clave pública. */
+    fun hasIdentity(): Boolean = store().containsAlias(IDENTITY)
+
+    /** Clave pública de desbloqueo ya creada, o `null`. */
+    fun unlockPublicKey(): ByteArray? = store().getCertificate(UNLOCK)?.publicKey?.encoded
+
     /** `null` si el móvil no tiene biometría fuerte con huellas registradas. */
     fun createUnlockKey(ctx: Context): ByteArray? {
         val bm = ctx.getSystemService(BiometricManager::class.java)

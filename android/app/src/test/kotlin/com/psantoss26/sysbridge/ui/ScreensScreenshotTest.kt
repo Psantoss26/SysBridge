@@ -72,7 +72,7 @@ class ScreensScreenshotTest {
 
     @Test fun settingsDark() = shoot("settings-dark", dark = true) { SettingsScreen(connected) }
 
-    @Test fun pair() = shoot("pair") { PairScreen(null) {} }
+    @Test fun pair() = shoot("pair") { PairScreen(null, onLinkUsed = {}) }
 
     @Test
     @Config(qualifiers = "es-w411dp-h1600dp-xxhdpi")
@@ -105,6 +105,18 @@ class ScreensScreenshotTest {
     fun pcOfflineWake() {
         Link.prefs.wol = listOf(com.psantoss26.sysbridge.core.WakeOnLan.Target("02:00:00:00:00:01", "192.168.1.255"))
         shoot("pc-encender") { PcScreen(LinkState.Connecting("Sin respuesta", reconnecting = false), null) {} }
+    }
+
+    /** Dos PCs emparejados y algo de actividad. */
+    @Test
+    @Config(qualifiers = "es-w411dp-h1100dp-xxhdpi")
+    fun settingsTwoPcs() {
+        Link.prefs.server = ServerConfig("id2", "portátil", "usuario", 52525, "11".repeat(32), listOf("192.168.1.30"))
+        Link.prefs.server = ServerConfig("id", "escritorio", "usuario", 52525, "00".repeat(32), listOf("192.168.1.20"))
+        com.psantoss26.sysbridge.History.add(com.psantoss26.sysbridge.History.Kind.FILE_IN, com.psantoss26.sysbridge.R.string.hist_file_in, "informe.pdf")
+        com.psantoss26.sysbridge.History.add(com.psantoss26.sysbridge.History.Kind.SCREEN, com.psantoss26.sysbridge.R.string.hist_screen, "escritorio")
+        com.psantoss26.sysbridge.History.add(com.psantoss26.sysbridge.History.Kind.SMS_OUT, com.psantoss26.sysbridge.R.string.hist_sms_out, "+34 600 111 222")
+        shoot("ajustes-dos-pcs") { SettingsScreen(connected) }
     }
 
     /** Ajustes enteros (pantalla alta), con «Pantalla en el PC» encendido. */

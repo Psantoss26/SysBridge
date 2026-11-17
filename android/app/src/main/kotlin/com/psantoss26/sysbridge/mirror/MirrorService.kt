@@ -97,6 +97,7 @@ class MirrorService : Service() {
             getSystemService(DisplayManager::class.java).registerDisplayListener(rotation, handler)
             Thread(::readCommands, "sysbridge-mirror-in").start()
             Log.i(TAG, "pantalla compartida: ${size.width}x${size.height} a ${req.fps} fps")
+            com.psantoss26.sysbridge.History.add(com.psantoss26.sysbridge.History.Kind.SCREEN, R.string.hist_screen, session.server.name)
         } catch (e: Exception) {
             Log.w(TAG, "no se pudo compartir la pantalla", e)
             if (channel == null) Mirror.reject(this, req.id, "failed")

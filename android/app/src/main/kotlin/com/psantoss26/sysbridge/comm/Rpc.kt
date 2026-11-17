@@ -90,6 +90,7 @@ object Rpc {
             val address = p.str("address")?.takeIf { it.isNotBlank() } ?: throw Failure("bad_args")
             val body = p.str("body")?.takeIf { it.isNotEmpty() } ?: throw Failure("bad_args")
             Sms.send(ctx, address, body)
+            com.psantoss26.sysbridge.History.add(com.psantoss26.sysbridge.History.Kind.SMS_OUT, com.psantoss26.sysbridge.R.string.hist_sms_out, address)
             JsonObject(emptyMap())
         }
         "fs_list" -> {
@@ -116,12 +117,16 @@ object Rpc {
         }
         "fs_rename" -> {
             needFiles()
-            val path = PhoneFiles.rename(p.str("path") ?: throw Failure("bad_args"), p.str("name") ?: throw Failure("bad_args"))
+            val old = p.str("path") ?: throw Failure("bad_args")
+            val path = PhoneFiles.rename(old, p.str("name") ?: throw Failure("bad_args"))
+            com.psantoss26.sysbridge.History.add(com.psantoss26.sysbridge.History.Kind.FS_CHANGE, com.psantoss26.sysbridge.R.string.hist_renamed, old, path)
             buildJsonObject { put("path", path) }
         }
         "fs_delete" -> {
             needFiles()
-            PhoneFiles.delete(p.str("path") ?: throw Failure("bad_args"))
+            val path = p.str("path") ?: throw Failure("bad_args")
+            PhoneFiles.delete(path)
+            com.psantoss26.sysbridge.History.add(com.psantoss26.sysbridge.History.Kind.FS_CHANGE, com.psantoss26.sysbridge.R.string.hist_deleted, path)
             JsonObject(emptyMap())
         }
         "gallery_recent" -> {

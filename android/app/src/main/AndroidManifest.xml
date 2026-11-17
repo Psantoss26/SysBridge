@@ -34,6 +34,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- «No molestar» a la vez con el PC: lo concede la persona en los ajustes de Android. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- El aviso de desbloqueo enciende la pantalla y se pone encima de la de bloqueo. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
@@ -63,6 +65,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <!-- Un enlace de emparejado abierto desde otra app (p. ej. la cámara). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -224,6 +227,38 @@
             android:noHistory="true"
             android:taskAffinity="com.psantoss26.sysbridge.clipboard"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <service
+            android:name=".tiles.MediaTile"
+            android:exported="true"
+            android:icon="@drawable/ic_play"
+            android:label="@string/tile_media"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".tiles.WakeTile"
+            android:exported="true"
+            android:icon="@drawable/ic_power"
+            android:label="@string/wake_pc"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".widget.PcWidgetReceiver"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pc_widget_info" />
+        </receiver>
 
         <service
             android:name=".tiles.ClipboardTile"

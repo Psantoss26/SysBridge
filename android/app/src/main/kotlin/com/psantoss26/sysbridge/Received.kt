@@ -51,6 +51,7 @@ object Received {
             Log.i(TAG, "share descartado: $kind")
             return
         }
+        History.add(History.Kind.LINK_IN, R.string.hist_link_in, content.take(80))
         // El id viene del PC: solo se usa como nombre de archivo si es hexadecimal corto.
         val id = msg.str("id")?.takeIf { it.matches(Regex("[0-9a-f]{1,32}")) }
             ?: System.currentTimeMillis().toString(16)

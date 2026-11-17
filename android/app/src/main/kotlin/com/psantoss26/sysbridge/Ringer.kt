@@ -27,6 +27,7 @@ object Ringer {
     private var vibrator: Vibrator? = null
     private var savedVolume: Int? = null
     private var timeout: Job? = null
+    private var flash: Job? = null
 
     fun start(ctx: Context, from: String) {
         stop(ctx)
@@ -63,13 +64,36 @@ object Ringer {
             .setAutoCancel(true)
             .build()
         runCatching { ctx.getSystemService(NotificationManager::class.java).notify(NOTIF_ID, n) }
+        if (Link.prefs.ringFlash) flash = Link.scope.launch(Dispatchers.Main) { blink(ctx) }
         timeout = Link.scope.launch(Dispatchers.Main) {
             delay(Link.prefs.ringSeconds * 1_000L)
             stop(ctx)
         }
     }
 
+    /** La linterna parpadea mientras suena (sin permiso de cámara: setTorchMode no lo pide). */
+    private suspend fun blink(ctx: Context) {
+        val cm = ctx.getSystemService(android.hardware.camera2.CameraManager::class.java)
+        val id = runCatching {
+            cm.cameraIdList.firstOrNull {
+                cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+        }.getOrNull() ?: return
+        var on = false
+        try {
+            while (true) {
+                on = !on
+                runCatching { cm.setTorchMode(id, on) }
+                delay(400)
+            }
+        } finally {
+            runCatching { cm.setTorchMode(id, false) }
+        }
+    }
+
     fun stop(ctx: Context) {
+        flash?.cancel()
+        flash = null
         timeout?.cancel()
         timeout = null
         ringtone?.stop()

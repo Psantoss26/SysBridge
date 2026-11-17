@@ -138,6 +138,7 @@ object Transfers {
                 .setSmallIcon(android.R.drawable.stat_sys_upload_done)
                 .apply {
                     val e = error
+                    if (e == null) History.add(History.Kind.FILE_OUT, R.string.hist_file_out, f.name)
                     if (e == null) setContentTitle("Enviado al PC").setContentText(f.name)
                     else setContentTitle("No se pudo enviar ${f.name}").setContentText(errorText(e))
                 }
@@ -235,7 +236,10 @@ object Transfers {
         } finally {
             cancel(ctx, progressId(id))
             val e = error
-            if (e == null) notify(ctx, resultId(id), received(ctx, uri, name, mime))
+            if (e == null) {
+                History.add(History.Kind.FILE_IN, R.string.hist_file_in, name)
+                notify(ctx, resultId(id), received(ctx, uri, name, mime))
+            }
             else {
                 runCatching { resolver.delete(uri, null, null) }
                 notify(ctx, resultId(id), failed(ctx, name, errorText(e)))

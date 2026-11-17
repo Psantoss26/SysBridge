@@ -277,4 +277,29 @@
     <string name="gallery_share_why">The latest photos and videos, to bring them to the PC</string>
     <string name="camera_share">Camera as the PC\'s webcam</string>
     <string name="camera_share_why">The PC asks for it and a notice here lets you accept</string>
+
+    <string name="hist_file_in">Received from the PC: %1$s</string>
+    <string name="hist_file_out">Sent to the PC: %1$s</string>
+    <string name="hist_link_in">From the PC: %1$s</string>
+    <string name="hist_sms_out">SMS sent from the PC to %1$s</string>
+    <string name="hist_renamed">The PC renamed %1$s → %2$s</string>
+    <string name="hist_deleted">The PC deleted %1$s</string>
+    <string name="hist_screen">%1$s viewed the screen</string>
+    <string name="hist_camera">%1$s used the camera</string>
+    <string name="hist_unlock_ok">%1$s unlocked with the fingerprint</string>
+    <string name="hist_unlock_no">Unlock of %1$s declined</string>
+    <string name="activity">Activity</string>
+    <string name="activity_text">What the PC has done with this phone</string>
+    <string name="activity_empty">Nothing yet.</string>
+    <string name="clear">Clear</string>
+    <string name="pcs">Paired PCs</string>
+    <string name="pcs_text">The phone connects to one at a time. Tap another to switch.</string>
+    <string name="add_pc">Add another PC</string>
+    <string name="active_pc">In use</string>
+    <string name="dnd_sync">Do Not Disturb together with the PC</string>
+    <string name="dnd_sync_why">The PC\'s Do Not Disturb applies here (Android asks for \"Do Not Disturb access\")</string>
+    <string name="ring_flash">Flashlight when finding the phone</string>
+    <string name="ring_flash_why">It blinks while ringing</string>
+    <string name="tile_media">Play/pause on the PC</string>
+    <string name="widget_description">PC status and quick buttons</string>
 </resources>

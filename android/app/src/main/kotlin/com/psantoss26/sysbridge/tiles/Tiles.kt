@@ -9,14 +9,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Icono de ajustes rápidos que manda una orden al PC y enseña el resultado en el subtítulo. */
-abstract class ActionTile(private val action: String, private val done: String) : TileService() {
+abstract class ActionTile(
+    private val action: String,
+    private val done: String,
+    private val args: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
+) : TileService() {
     override fun onStartListening() = refresh(null)
 
     override fun onClick() {
         if (!Link.paired) return
         refresh("Enviando…")
         Link.scope.launch {
-            val r = Link.command(action)
+            val r = Link.command(action, args)
             withContext(Dispatchers.Main) { refresh(if (r.ok) done else errorText(r.error)) }
         }
     }
@@ -53,5 +57,33 @@ class ClipboardTile : TileService() {
             @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
             startActivityAndCollapse(intent)
         }
+    }
+}
+
+class MediaTile : ActionTile("media", "⏯", kotlinx.serialization.json.buildJsonObject {
+    put("key", kotlinx.serialization.json.JsonPrimitive("play_pause"))
+})
+
+/** «Encender PC»: paquete Wake-on-LAN a la MAC del último PC conectado. */
+class WakeTile : TileService() {
+    override fun onStartListening() = refresh(null)
+
+    override fun onClick() {
+        if (!Link.paired) return
+        refresh("…")
+        Link.scope.launch {
+            val ok = Link.wakePc()
+            withContext(Dispatchers.Main) {
+                refresh(getString(if (ok) com.psantoss26.sysbridge.R.string.wake_sent else com.psantoss26.sysbridge.R.string.wake_failed))
+            }
+            Link.kick()
+        }
+    }
+
+    private fun refresh(subtitle: String?) {
+        val t = qsTile ?: return
+        t.state = if (Link.paired && Link.prefs.wol.isNotEmpty()) Tile.STATE_INACTIVE else Tile.STATE_UNAVAILABLE
+        t.subtitle = subtitle ?: Link.prefs.server?.name
+        t.updateTile()
     }
 }

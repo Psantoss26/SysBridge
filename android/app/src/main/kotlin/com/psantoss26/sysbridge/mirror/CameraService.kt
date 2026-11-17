@@ -123,6 +123,7 @@ class CameraService : Service() {
             }, handler)
             Thread(::readCommands, "sysbridge-camera-in").start()
             Log.i(TAG, "cámara ${req.facing} compartida: ${size.width}x${size.height}")
+            com.psantoss26.sysbridge.History.add(com.psantoss26.sysbridge.History.Kind.CAMERA, R.string.hist_camera, s.server.name)
         } catch (e: Exception) {
             Log.w(TAG, "no se pudo compartir la cámara", e)
             if (channel == null) Mirror.reject(this, req.id, "failed")

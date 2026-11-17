@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class MainActivity : ComponentActivity() {
     /** Enlace `sysbridge://pair?…` abierto desde fuera, pendiente de confirmar. */
     private val incoming = MutableStateFlow<String?>(null)
+    /** Acceso directo de la app (`sysbridge://open/touchpad`…), pendiente de abrir. */
+    private val target = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -30,8 +32,10 @@ class MainActivity : ComponentActivity() {
             SysBridgeTheme {
                 val state by Link.state.collectAsStateWithLifecycle()
                 val link by incoming.collectAsStateWithLifecycle()
+                val target by this.target.collectAsStateWithLifecycle()
                 if (state is LinkState.Unpaired) PairScreen(link, onLinkUsed = { incoming.value = null })
-                else AppScaffold(state)
+                else AppScaffold(state, link, onLinkUsed = { incoming.value = null }, openTarget = target,
+                    onTargetUsed = { this.target.value = null })
             }
         }
     }
@@ -49,6 +53,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
-        intent?.data?.toString()?.takeIf { it.startsWith("sysbridge://") }?.let { incoming.value = it }
+        val data = intent?.data ?: return
+        if (data.scheme != "sysbridge") return
+        if (data.host == "open") target.value = data.lastPathSegment
+        else incoming.value = data.toString()
     }
 }
