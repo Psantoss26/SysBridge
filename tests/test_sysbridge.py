@@ -1028,6 +1028,7 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(msgs, [{"type": "result", "ok": False, "reason": "unavailable"}])
         self.assertLess(loop.time() - t0, 1)
 
+    @unittest.skipIf(os.geteuid() == 0, "como root el daemon te trata como al sistema (PAM)")
     async def test_unlock_wrong_user(self):
         await self.paired_phone()
         msgs = await pam_unlock(self.runtime, "root")
@@ -1053,6 +1054,7 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         proc = await asyncio.create_subprocess_exec(str(ROOT / "pam" / "sysbridge-pam-auth"), env=env)
         self.assertEqual(await proc.wait(), 1)
 
+    @unittest.skipIf(os.geteuid() == 0, "como root el daemon te trata como al sistema (PAM)")
     async def test_pam_socket_requires_root(self):
         self.daemon.pam_uids = {0}
         msgs = await pam_unlock(self.runtime, self.user)

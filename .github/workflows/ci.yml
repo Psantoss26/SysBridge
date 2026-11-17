@@ -1,0 +1,72 @@
+# Pruebas de todo SysBridge en cada push y PR: daemon, CLI y panel (Python), lógica de la extensión
+# (gjs), núcleo y app de Android (tests, lint, capturas) y el paquete .deb.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pc:
+    name: PC (daemon, CLI, panel, extensión, .deb)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-psutil python3-cryptography qrencode gjs \
+            libglib2.0-bin python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gstreamer-1.0
+      - name: Tests de Python
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+      - name: Test de la extensión (gjs)
+        run: gjs -m tests/names.test.js
+      - name: Sintaxis de los scripts
+        run: |
+          bash -n instalar.sh desinstalar.sh packaging/construir-deb.sh tools/crear-clave-apk.sh
+          for s in packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm; do sh -n "$s"; done
+      - name: Esquema de la extensión
+        run: glib-compile-schemas --strict --dry-run extension/sysbridge@psantoss26/schemas
+      - name: Paquete .deb
+        run: |
+          deb=$(packaging/construir-deb.sh)
+          dpkg-deb -I "$deb"
+          dpkg-deb -c "$deb" | grep -q 'gnome-shell/extensions/sysbridge@psantoss26/schemas/gschemas.compiled'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sysbridge-deb
+          path: dist/*.deb
+
+  android:
+    name: Android (núcleo, app, lint, capturas)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compilar y probar
+        run: ./gradlew --no-daemon :core:test :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:recordRoborazziDebug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/roborazzi/
+            android/app/build/reports/lint-results-debug.html
+            android/*/build/reports/tests/
