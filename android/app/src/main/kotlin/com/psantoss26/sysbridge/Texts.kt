@@ -22,6 +22,9 @@ fun errorText(code: String?): String {
         "bad_token" -> R.string.err_bad_token
         "cancelled", "closed" -> R.string.err_cancelled
         "io" -> R.string.err_io
+        "not_same_process" -> R.string.err_not_same_process
+        "not_allowed" -> R.string.err_not_allowed
+        "unknown_macro" -> R.string.err_unknown_macro
         else -> return res.getString(R.string.err_other, code)
     }
     return res.getString(id)

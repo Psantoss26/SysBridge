@@ -165,9 +165,12 @@ class Session internal constructor(
         }
     }
 
-    suspend fun subscribeMetrics(on: Boolean) = send(buildJsonObject {
+    suspend fun subscribeMetrics(on: Boolean) = subscribe("metrics", on)
+
+    /** `metrics` (cada 2 s) o `media` (lo que suena en el PC, cuando cambia). */
+    suspend fun subscribe(topic: String, on: Boolean) = send(buildJsonObject {
         put("type", if (on) "subscribe" else "unsubscribe")
-        putJsonArray("topics") { add(JsonPrimitive("metrics")) }
+        putJsonArray("topics") { add(JsonPrimitive(topic)) }
     })
 
     suspend fun phoneState(battery: Int?, charging: Boolean?, network: String?, wifi: String?) = send(buildJsonObject {
@@ -200,13 +203,16 @@ class Session internal constructor(
 }
 
 /** Permisos que el PC puede retirar a cada móvil, y la orden de cada uno. */
-val PERMISSIONS = listOf("power", "media", "share", "find", "files")
+val PERMISSIONS = listOf("power", "power_off", "media", "share", "find", "processes", "macros", "files", "pc_input")
 
 fun permissionFor(action: String): String? = when (action) {
     "lock", "suspend" -> "power"
+    "power" -> "power_off"
     "media", "volume" -> "media"
     "notify", "open_url", "clipboard_set" -> "share"
     "find_pc" -> "find"
+    "process_kill" -> "processes"
+    "macro_run" -> "macros"
     else -> null
 }
 

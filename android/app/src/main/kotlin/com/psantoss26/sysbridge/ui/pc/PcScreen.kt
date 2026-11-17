@@ -6,6 +6,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import android.widget.Toast
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import com.psantoss26.sysbridge.core.int
+import com.psantoss26.sysbridge.core.long
+import com.psantoss26.sysbridge.core.str
+import com.psantoss26.sysbridge.errorText
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import androidx.compose.material.icons.rounded.SyncProblem
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +52,8 @@ import kotlinx.serialization.json.JsonObject
 fun PcScreen(state: LinkState, metrics: JsonObject?, onReviewPermissions: () -> Unit) {
     val ctx = LocalContext.current
     var missing by remember { mutableIntStateOf(0) }
+    var kill by remember { mutableStateOf<JsonObject?>(null) }
+    val scope = rememberCoroutineScope()
 
     // Las métricas solo se piden mientras esta pantalla está a la vista.
     LifecycleStartEffect(Unit) {
@@ -73,6 +87,18 @@ fun PcScreen(state: LinkState, metrics: JsonObject?, onReviewPermissions: () -> 
             if (state !is LinkState.Connected && m == null) item {
                 EmptyState(Icons.Rounded.CloudOff, stringResource(R.string.offline_title), stringResource(R.string.offline_text))
             }
+            // Sin conexión, si se conoce la MAC del PC: encenderlo por la red.
+            if (state !is LinkState.Connected && Link.prefs.wol.isNotEmpty()) item {
+                HintCard(stringResource(R.string.wake_pc), stringResource(R.string.wake_pc_text), Icons.Rounded.PowerSettingsNew) {
+                    TextButton(onClick = {
+                        scope.launch {
+                            val ok = Link.wakePc()
+                            Toast.makeText(ctx, if (ok) R.string.wake_sent else R.string.wake_failed, Toast.LENGTH_LONG).show()
+                            Link.kick()
+                        }
+                    }) { Text(stringResource(R.string.wake_pc)) }
+                }
+            }
             item { SessionCard(m) }
             if (m == null) {
                 if (state is LinkState.Connected) item {
@@ -84,9 +110,33 @@ fun PcScreen(state: LinkState, metrics: JsonObject?, onReviewPermissions: () -> 
                 items(m.arr("gpu").filterIsInstance<JsonObject>()) { g -> GpuCard(g) }
                 item { NetCard(m) }
                 item { DisksCard(m) }
-                item { ProcsCard(m) }
+                item {
+                    val canKill = (state as? LinkState.Connected)?.allows("process_kill") == true
+                    ProcsCard(m, if (canKill) { p -> kill = p } else null)
+                }
             }
             if (state is LinkState.Connected) item { SystemCard(state.info, m) }
         }
+    }
+
+    kill?.let { p ->
+        val name = p.str("name") ?: "?"
+        AlertDialog(
+            onDismissRequest = { kill = null },
+            title = { Text(stringResource(R.string.kill_title, name)) },
+            text = { Text(stringResource(R.string.kill_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    kill = null
+                    scope.launch {
+                        val r = Link.command("process_kill", buildJsonObject {
+                            put("pid", p.int("pid") ?: 0); put("name", name); put("started", p.long("started") ?: 0)
+                        })
+                        Toast.makeText(ctx, if (r.ok) ctx.getString(R.string.kill_done, name) else errorText(r.error), Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(stringResource(R.string.kill), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { kill = null }) { Text(stringResource(R.string.cancel)) } },
+        )
     }
 }

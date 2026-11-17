@@ -25,6 +25,7 @@ import com.psantoss26.sysbridge.ui.components.MeterRow
 import com.psantoss26.sysbridge.ui.components.SectionCard
 import com.psantoss26.sysbridge.ui.components.StatItem
 import com.psantoss26.sysbridge.ui.duration
+import com.psantoss26.sysbridge.ui.files.clickableRow
 import com.psantoss26.sysbridge.ui.pct
 import com.psantoss26.sysbridge.ui.rate
 import com.psantoss26.sysbridge.ui.temp
@@ -121,14 +122,16 @@ fun DisksCard(m: JsonObject) {
     }
 }
 
+/** [onKill] (si el PC deja cerrar procesos): tocar una fila pide cerrarlo. */
 @Composable
-fun ProcsCard(m: JsonObject) {
+fun ProcsCard(m: JsonObject, onKill: ((JsonObject) -> Unit)? = null) {
     val procs = m.obj("procs") ?: return
     val top = procs.arr("top_cpu").filterIsInstance<JsonObject>().take(6)
     if (top.isEmpty()) return
     SectionCard(stringResource(R.string.processes), procs.int("count")?.toString()) {
         top.forEach { p ->
-            Row(Modifier.padding(vertical = 3.dp)) {
+            val row = if (onKill != null) Modifier.clickableRow { onKill(p) } else Modifier
+            Row(row.padding(vertical = 6.dp)) {
                 Text(p.str("name") ?: "?", modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(bytes(p.num("mem")), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp))

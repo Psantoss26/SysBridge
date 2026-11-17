@@ -75,6 +75,13 @@ object Link {
     val state: StateFlow<LinkState> = _state
     private val _metrics = MutableStateFlow<JsonObject?>(null)
     val metrics: StateFlow<JsonObject?> = _metrics
+    /** Lo que suena en el PC (solo mientras alguna pantalla lo mira con [watchMedia]). */
+    private val _media = MutableStateFlow<com.psantoss26.sysbridge.core.MediaState?>(null)
+    val media: StateFlow<com.psantoss26.sysbridge.core.MediaState?> = _media
+    /** Macros que el PC deja lanzar a este móvil. */
+    private val _macros = MutableStateFlow<List<com.psantoss26.sysbridge.core.Macro>>(emptyList())
+    val macros: StateFlow<List<com.psantoss26.sysbridge.core.Macro>> = _macros
+    private val mediaWatchers = AtomicInteger()
 
     @Volatile
     private var session: Session? = null
@@ -89,6 +96,7 @@ object Link {
         prefs = Prefs(ctx)
         if (prefs.server == null) _state.value = LinkState.Unpaired
         scope.launch { notifSender() }
+        scope.launch { inputSender() }
     }
 
     val paired get() = prefs.server != null
@@ -157,6 +165,8 @@ object Link {
                 notifQueue.tryReceiveAll()
                 NotifListener.instance?.requestSync()
                 if (watchers.get() > 0) s.subscribeMetrics(true)
+                if (mediaWatchers.get() > 0) s.subscribe("media", true)
+                com.psantoss26.sysbridge.core.WakeOnLan.parseTargets(s.serverInfo).takeIf { it.isNotEmpty() }?.let { prefs.wol = it }
                 s.run(::onMessage)
             } catch (e: CancellationException) {
                 throw e
@@ -171,6 +181,7 @@ object Link {
             } finally {
                 session = null
                 _metrics.value = null
+                _media.value = null
             }
             if (!paired) break
             failures++
@@ -185,6 +196,8 @@ object Link {
     private suspend fun onMessage(msg: JsonObject) {
         when (msg.type) {
             "metrics" -> _metrics.value = msg
+            "media_state" -> _media.value = com.psantoss26.sysbridge.core.MediaState.parse(msg, android.os.SystemClock.elapsedRealtime())
+            "macros" -> _macros.value = com.psantoss26.sysbridge.core.Macro.parseList(msg)
             "ring" -> withContext(Dispatchers.Main) { Ringer.start(ctx, prefs.server?.name ?: "El PC") }
             "share" -> withContext(Dispatchers.IO) { Received.handle(ctx, msg, prefs.server?.name ?: "el PC") }
             "file_offer" -> Transfers.receive(ctx, msg)
@@ -222,6 +235,31 @@ object Link {
 
     private suspend fun notifSender() {
         for (msg in notifQueue) {
+            val s = session ?: continue
+            runCatching { s.send(msg) }
+        }
+    }
+
+    /** Igual que [watchMetrics], para lo que suena en el PC. */
+    fun watchMedia(on: Boolean) {
+        val n = if (on) mediaWatchers.incrementAndGet() else mediaWatchers.decrementAndGet().coerceAtLeast(0)
+        val s = session ?: return
+        if ((on && n == 1) || (!on && n == 0))
+            scope.launch { runCatching { s.subscribe("media", on) } }
+    }
+
+    /**
+     * Ratón y teclado hacia el PC, en orden y sin esperar respuesta. Sin conexión se descarta (no
+     * tendría sentido mover el ratón un rato después).
+     */
+    private val inputQueue = Channel<JsonObject>(512, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+
+    fun input(msg: JsonObject) {
+        if (session != null) inputQueue.trySend(msg)
+    }
+
+    private suspend fun inputSender() {
+        for (msg in inputQueue) {
             val s = session ?: continue
             runCatching { s.send(msg) }
         }
@@ -314,11 +352,18 @@ object Link {
         forgetLocal()
     }
 
+    /** Enciende el PC por la red con las interfaces que dio en el último welcome. */
+    suspend fun wakePc(): Boolean = withContext(Dispatchers.IO) {
+        val targets = prefs.wol
+        targets.isNotEmpty() && runCatching { com.psantoss26.sysbridge.core.WakeOnLan.wake(targets) > 0 }.getOrDefault(false)
+    }
+
     private fun forgetLocal() {
         Log.i(TAG, "emparejado borrado")
         prefs.forget()
         Keys.deleteAll()
         _metrics.value = null
+        _macros.value = emptyList()
         _state.value = LinkState.Unpaired
         ctx.stopService(Intent(ctx, SysBridgeService::class.java))
         stop()

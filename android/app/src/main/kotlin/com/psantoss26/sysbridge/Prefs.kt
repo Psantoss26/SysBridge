@@ -4,6 +4,7 @@ import android.content.Context
 import com.psantoss26.sysbridge.core.ServerConfig
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import java.util.UUID
 
 /** Lo poco que guarda la app: el PC emparejado y el id de este móvil. Las claves van en el Keystore. */
@@ -54,8 +55,23 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("screen_control", false)
         set(v) = sp.edit().putBoolean("screen_control", v).apply()
 
+    /** Interfaces del PC para encenderlo por la red (Wake-on-LAN), tal como llegan en el welcome. */
+    var wol: List<com.psantoss26.sysbridge.core.WakeOnLan.Target>
+        get() = sp.getString("wol", null)?.let {
+            runCatching {
+                com.psantoss26.sysbridge.core.WakeOnLan.parseTargets(
+                    kotlinx.serialization.json.buildJsonObject { put("wol", Json.parseToJsonElement(it)) })
+            }.getOrNull()
+        }.orEmpty()
+        set(v) = sp.edit().putString("wol", com.psantoss26.sysbridge.core.WakeOnLan.targetsToJson(v).toString()).apply()
+
+    /** Sensibilidad del touchpad (multiplica el movimiento del dedo). */
+    var touchpadSpeed: Float
+        get() = sp.getFloat("touchpad_speed", 1.6f).coerceIn(0.5f, 4f)
+        set(v) = sp.edit().putFloat("touchpad_speed", v.coerceIn(0.5f, 4f)).apply()
+
     /** Olvida el PC; el id del móvil se queda. */
-    fun forget() = sp.edit().remove("server").remove("last_host").remove("unlock_key").apply()
+    fun forget() = sp.edit().remove("server").remove("last_host").remove("unlock_key").remove("wol").apply()
 
     companion object {
         val RING_SECONDS = 5..120

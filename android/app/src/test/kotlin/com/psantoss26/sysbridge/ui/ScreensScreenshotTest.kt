@@ -74,6 +74,39 @@ class ScreensScreenshotTest {
 
     @Test fun pair() = shoot("pair") { PairScreen(null) {} }
 
+    @Test
+    @Config(qualifiers = "es-w411dp-h1600dp-xxhdpi")
+    fun controlFull() = shoot("control-completo") { ControlScreen(connected) }
+
+    @Test
+    @Config(qualifiers = "es-w411dp-h891dp-xxhdpi")
+    fun mediaCard() = shoot("multimedia") {
+        com.psantoss26.sysbridge.ui.control.MediaCard(
+            com.psantoss26.sysbridge.core.MediaState(
+                players = listOf("spotify" to "Spotify", "firefox" to "Firefox"), player = "spotify",
+                title = "Entre dos aguas", artist = "Paco de Lucía", album = "", art = null,
+                length = 360_000_000, position = 95_000_000, playing = true, canSeek = true, canNext = true, canPrev = true,
+                receivedAtMs = android.os.SystemClock.elapsedRealtime(),
+            ),
+            enabled = true,
+        ) { _, _, _ -> }
+    }
+
+    @Test
+    @Config(qualifiers = "es-w411dp-h891dp-xxhdpi")
+    fun touchpad() = shoot("touchpad") { com.psantoss26.sysbridge.ui.control.TouchpadScreen {} }
+
+    @Test
+    @Config(qualifiers = "es-w411dp-h891dp-xxhdpi")
+    fun presenter() = shoot("presentacion") { com.psantoss26.sysbridge.ui.control.PresenterScreen {} }
+
+    @Test
+    @Config(qualifiers = "es-w411dp-h891dp-xxhdpi")
+    fun pcOfflineWake() {
+        Link.prefs.wol = listOf(com.psantoss26.sysbridge.core.WakeOnLan.Target("02:00:00:00:00:01", "192.168.1.255"))
+        shoot("pc-encender") { PcScreen(LinkState.Connecting("Sin respuesta", reconnecting = false), null) {} }
+    }
+
     /** Ajustes enteros (pantalla alta), con «Pantalla en el PC» encendido. */
     @Test
     @Config(qualifiers = "es-w411dp-h2000dp-xxhdpi")
