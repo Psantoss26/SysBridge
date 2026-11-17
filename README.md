@@ -12,6 +12,8 @@ Links an Android phone to an Ubuntu/GNOME PC over the local network (or Tailscal
 - **Phone in the top bar**: battery and connection, ring the phone, send it the clipboard (link or
   text), per-phone permissions, QR pairing, unpair. Notices when the phone reaches 80 % and 100 %
   while charging, and when it drops to 15 %.
+- **Files both ways**: share any files from the phone and they land in `~/Descargas`; send files from
+  the top bar or the CLI and they land in the phone's `Download/SysBridge`. No cloud, no cable.
 - **Unlock with the phone's fingerprint** (optional): the login/unlock screen asks the phone, which
   signs the request with a key that only works after a strong biometric check.
 
@@ -23,6 +25,7 @@ phone for testing the PC side.
 ```
  phone ──TLS :52525──▶ sysbridged (system service, user `sysbridge`)
                           ├── /run/sysbridge/agent.sock ◀── GNOME extension, `sysbridge` CLI (owner only)
+                          ├── /run/sysbridge/files.sock ◀── same clients, passing open files (owner only)
                           └── /run/sysbridge/pam.sock   ◀── sysbridge-pam-auth (root only, from pam_exec)
 ```
 
@@ -67,10 +70,15 @@ Uninstall with `./desinstalar.sh`. Add `--purgar` to also delete the PC identity
 - `sysbridge enviar https://…` (or `sysbridge enviar some text`, or `echo … | sysbridge enviar`) sends a
   link or text to the phone. It arrives as a notification with **Abrir**/**Copiar**; nothing opens
   by itself. `--movil <name|id>` picks one phone when several are connected.
+- `sysbridge enviar-archivo foto.jpg informe.pdf` (or top bar → **Enviar archivos…**) sends files to
+  the phone, one at a time, with progress. `--movil` works here too.
+- Files shared from the phone are saved in your downloads folder (`~/Descargas`). A file never
+  overwrites another (`foto (1).jpg`), and a half-received one stays hidden as `.sysbridge-*.part`
+  until it is complete and checked. The notice has **Abrir** and **Mostrar en la carpeta**.
 - `sysbridge permisos` shows what each phone may do; `sysbridge permisos power=no media=si --movil Pixel`
   changes it. Permissions: `power` (lock, suspend), `media` (media keys, volume), `share`
   (notifications, links, clipboard), `find` (find my PC), `notifications` (show the phone's
-  notifications on the PC). The extension menu has the same switches.
+  notifications on the PC), `files` (send and receive files, on by default). The extension menu has the same switches.
 - Battery notices are set in `/etc/sysbridge/config.json`: `"battery_alerts": [80, 100]` (charging
   thresholds, `[]` to turn them off) and `"battery_low": 15` (`null` to turn it off). Restart
   `sysbridged` after changing them. Each notice fires once per charge cycle.
@@ -94,6 +102,9 @@ reconnects on its own (saved addresses first, then mDNS `_sysbridge._tcp`), and 
 - Quick Settings tiles: **Bloquear PC** and **Buscar PC**.
 - Actions the PC does not allow for this phone are hidden, and change as soon as the PC changes them.
 - Share sheet → **Enviar al PC**: a link opens in the PC's browser; other text goes to its clipboard.
+  Files (one or several, from any app) go to the PC's downloads folder, with a progress notification.
+- Files sent from the PC are saved in `Download/SysBridge`, with progress while they arrive and
+  **Abrir** when they are done.
 - Links and text sent from the PC arrive as a notification: **Abrir**/**Copiar** for a link,
   **Copiar**/**Compartir** for text.
 - When the PC rings the phone, it plays the alarm tone even in silent mode. ⋮ → **Sonido al buscar
@@ -125,6 +136,10 @@ the connection while the screen is off.
   sandboxing, and the PAM socket accepts only root.
 - **Commands** that act on the desktop (opening links, clipboard) are refused while the session is
   locked. Only `http`/`https` links are opened.
+- **Files**: the service still cannot open anything in your home folder. The extension or the CLI
+  opens each file and hands the open descriptor to the service over `files.sock`. Names coming from
+  the other side are stripped of paths, control characters and leading dots. Every file is checked
+  with SHA-256 before it gets its final name.
 
 Things to know:
 
@@ -138,7 +153,7 @@ Things to know:
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v           # 24 end-to-end tests with a simulated phone
+python3 -m unittest discover -s tests -v           # 53 end-to-end tests with a simulated phone
 python3 daemon/sysbridged --owner "$USER" --config /dev/null --dev \
     --state-dir /tmp/sysbridge-state --runtime-dir "$XDG_RUNTIME_DIR/sysbridge-dev" --port 52626
 SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" cli/sysbridge emparejar
@@ -167,7 +182,7 @@ Undo it with
 1. **PC side** (this repo, done): service, protocol, PAM helper, CLI, extension, tests.
 2. **Android app** (done, not yet tested on a real phone): QR pairing, Keystore keys, foreground
    service with reconnection and mDNS discovery, live dashboard, command buttons, Quick Settings
-   tiles, share sheet, "find my phone".
+   tiles, share sheet, "find my phone", file transfer both ways.
 3. **Fingerprint unlock**: a `BiometricPrompt` that signs with the unlock key, as a high-priority
    notification that also works from the phone's lock screen. Then enable it with `--huella`.
 4. **Remote screen**: Sunshine on the PC and Moonlight on the phone, with SysBridge handling Wake-on-LAN
