@@ -5,7 +5,11 @@ Links an Android phone to an Ubuntu/GNOME PC over the local network (or Tailscal
 - **Live PC status on the phone**: CPU (per core), RAM, swap, disks, network, NVIDIA/AMD GPU,
   temperatures, top processes, the focused app and window title, and whether the session is locked.
 - **Commands from the phone**: lock, suspend, notifications, open a link, send text to the
-  clipboard, media keys (MPRIS), volume, "find my PC".
+  clipboard, volume, "find my PC".
+- **The phone as the PC's remote**: touchpad and keyboard (with shortcuts and F-keys), presenter
+  remote (the volume buttons change slides), what is playing with cover, position and seek, power
+  off/restart/hibernate/log out (10 s on the PC to cancel), **turn the PC on** with Wake-on-LAN,
+  **macros** (fixed commands you define on the PC) and closing a process from the process list.
 - **Phone notifications on the PC** (optional): they show up in GNOME's notification list, one
   entry per app, with their actions and quick replies; closing one on the PC closes it on the phone.
   An incoming call pauses whatever is playing on the PC.
@@ -95,7 +99,9 @@ Uninstall with `./desinstalar.sh`. Add `--purgar` to also delete the PC identity
 - `sysbridge permisos` shows what each phone may do; `sysbridge permisos power=no media=si --movil Pixel`
   changes it. Permissions: `power` (lock, suspend), `media` (media keys, volume), `share`
   (notifications, links, clipboard), `find` (find my PC), `notifications` (show the phone's
-  notifications on the PC), `files` (send and receive files, on by default). The extension preferences have the same switches.
+  notifications on the PC), `files` (send and receive files), `pc_input` (mouse and keyboard),
+  `power_off` (power off, restart, hibernate, log out), `processes` (close a process), `macros`
+  (run macros). All are on after pairing. The extension preferences have the same switches.
 - Battery notices are set in `/etc/sysbridge/config.json`: `"battery_alerts": [80, 100]` (charging
   thresholds, `[]` to turn them off) and `"battery_low": 15` (`null` to turn it off). Restart
   `sysbridged` after changing them. Each notice fires once per charge cycle.
@@ -119,9 +125,17 @@ language: Spanish by default, English when the phone is in English.
 - **PC**: what the PC is doing right now (focused app and window title, or locked), and live CPU,
   RAM, GPU, network, disk and process figures, plus the computer's details. Metrics are only
   requested while this section is on screen.
-- **Control**: lock, suspend (asks first), find PC, send the phone's clipboard, media
-  (previous/play-pause/next) and volume. Actions the PC does not allow for this phone are hidden,
-  and change as soon as the PC changes them.
+- **Control**: **Ratón y teclado** (touchpad: one finger moves and taps to click, two fingers
+  scroll or tap for a right click, hold and drag to drag; text, special keys, F1–F12 and shortcuts
+  with Ctrl/Alt/Shift/Super) and **Presentación** (big next/previous, volume buttons change slides,
+  start, blank, exit, a timer; the screen stays on). Lock, suspend (asks first), find PC; what is
+  playing on the PC with cover, position, seek and player choice, plus volume; the phone's
+  clipboard; the PC's **macros**; **Energía**: power off, restart, hibernate, log out (asks first;
+  the PC waits 10 s so someone there can cancel). Actions the PC does not allow for this phone are
+  hidden, and change as soon as the PC changes them.
+- **PC**: when the PC cannot be reached and its MAC is known, **Encender el PC** sends a
+  Wake-on-LAN packet. Tap a process in the list to close it (SIGTERM, only if it is still the same
+  process).
 - **Archivos**: **Elegir archivos** sends files to the PC's downloads folder; below, the files
   received from the PC (in `Download/SysBridge`), newest first, tap to open.
 - **Ajustes → Pantalla en el PC**: *Permitir ver la pantalla desde el PC* and *Permitir
@@ -177,6 +191,12 @@ Android may drop the connection while the screen is off.
   live. The PC service relays the video without decoding it and validates every input message;
   when the stream ends, any finger still "down" is lifted. Apps that block screenshots
   (`FLAG_SECURE`, e.g. banking) show up black.
+- **Mouse, keyboard and power**: nothing is typed or clicked while the session is locked; when the
+  phone disconnects or loses the permission, every key and button it held is released. Power
+  actions show a 10 s notice on the PC with **Cancelar**. Macros are fixed `argv` lists in
+  `~/.config/sysbridge/macros.json` (edit them in the preferences), run without a shell; the phone
+  only knows their names. Closing a process needs its PID, name and start time to match, and only
+  applies to your own processes.
 - **Files**: the service still cannot open anything in your home folder. The extension or the CLI
   opens each file and hands the open descriptor to the service over `files.sock`. Names coming from
   the other side are stripped of paths, control characters and leading dots. Every file is checked
@@ -194,7 +214,7 @@ Things to know:
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v           # 73 tests: end-to-end with a simulated phone, streams, and the panel
+python3 -m unittest discover -s tests -v           # 80 tests: end-to-end with a simulated phone, streams, control, and the panel
 python3 daemon/sysbridged --owner "$USER" --config /dev/null --dev \
     --state-dir /tmp/sysbridge-state --runtime-dir "$XDG_RUNTIME_DIR/sysbridge-dev" --port 52626
 SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" cli/sysbridge emparejar
@@ -245,8 +265,9 @@ The full plan is in [docs/superpowers/plans/2026-11-17-hoja-de-ruta.md](docs/sup
 1. **The phone on the PC** (built; waiting for a test on a real phone): its live screen in the docked
    panel, controlled with mouse and keyboard (MediaProjection + H.264 over the paired link, and an
    accessibility service; no ADB). Next: the phone's audio.
-2. **Control the PC from the phone**: touchpad and keyboard, full media controls, presenter remote,
-   power off/restart, Wake-on-LAN, macros.
+2. **Control the PC from the phone** (built; waiting for a test on a real phone): touchpad and
+   keyboard, full media controls, presenter remote, power off/restart, Wake-on-LAN, macros, closing
+   processes.
 3. **Communication**: clipboard sync, SMS, calls, contacts.
 4. **Files and media**: browse the phone from the PC, recent photos, folders, resume, phone camera as
    a webcam.

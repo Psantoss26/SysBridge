@@ -93,7 +93,7 @@ Commands (run in the user session by the extension): `lock`, `suspend`, `notify 
 `data {delay: 10}`), `process_kill {pid, name, started}` (SIGTERM, only the user's own processes, and only
 if name and start time still match), `macro_run {id}`.
 Errors: `no_session` (nobody logged in / extension not running), `locked`, `bad_args`, `unknown_action`, `timeout`,
-`cancelled` (someone pressed Cancelar on the PC), `not_same_process`, `not_allowed`, `unknown_macro`, `no_player`,
+`busy` (a power action is already counting down), `not_same_process`, `not_allowed`, `unknown_macro`, `no_player`,
 `forbidden` (this phone lacks the permission), `expired` (the order reached the desktop too late and
 was not run).
 

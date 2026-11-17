@@ -52,7 +52,7 @@ process_kill  {pid, name, started}                                   (started: U
 macro_run     {id}
 ```
 
-Errores nuevos: `cancelled` (alguien pulsó Cancelar en el PC), `not_same_process`, `not_allowed`
+Errores nuevos: `busy` (ya hay un apagado en cuenta atrás), `not_same_process`, `not_allowed`
 (proceso de otro usuario o protegido), `unknown_macro`.
 
 ### Ratón y teclado (sin respuesta, muchos por segundo)
@@ -108,3 +108,22 @@ difusión de cada red y a 255.255.255.255. Funciona si la tarjeta y la BIOS lo t
   `commands.js`; prefs: editor de macros.
 - App: Control → **Touchpad**, **Presentación**, **Energía**, **Macros** y la tarjeta de multimedia
   con carátula; PC → **Encender el PC** sin conexión y cerrar procesos.
+
+## Estado al terminar (2026-11-17)
+
+| Parte | Cómo se probó |
+|---|---|
+| Daemon (`pc_input.py`, `media.py`, `macros.py`, permisos, `wol`, `started`) | `tests/test_control.py` (7): validación y descarte con la sesión bloqueada o sin permiso, `release` al desconectarse y al retirar el permiso, multimedia solo con suscriptores y caché para el que llega tarde, macros sin `argv`, permisos de las órdenes nuevas, `wol` y `started` |
+| Extensión | GNOME Shell 50 anidado contra la extensión de verdad (`SB_FASE2=1 tools/probar-extension/probar.sh`): el puntero se mueve con el móvil (+200,+150); llega `media_state`; la macro deja su archivo; un proceso con otra hora de inicio no se toca y el bueno se cierra; apagar se programa, responde `busy` si ya hay uno y se cancela. La ejecución de apagar está sustituida en la prueba: el Shell anidado usa el bus del sistema real |
+| App | `:core:test` (MediaState, WakeOnLan, PcInput); compila, lint sin errores; capturas de Control, multimedia, touchpad, presentación y PC sin conexión con «Encender el PC» |
+
+Fallos que salieron al probar y ya están corregidos: el éxito de una macro llegaba como
+`unknown_macro` (`null ?? …`), `global.get_pid` no existe en GNOME 50, y el mando de presentaciones
+pedía el foco antes de que existiera su contenido (habría cerrado la app).
+
+Cambios respecto al diseño: `power` no espera a la cuenta atrás (las órdenes caducan a los 10 s):
+responde en cuanto la programa, y si ya hay una, `busy`; cancelar se hace en el PC. Sin `cancelled`.
+
+Falta en el móvil real: sensación del touchpad (velocidad, pulsación larga, desplazamiento con dos
+dedos), teclas de volumen en el mando, Wake-on-LAN (depende de la BIOS y la tarjeta) y la carátula de
+reproductores que la dan por `https://` (no se descarga: solo carátulas locales).
