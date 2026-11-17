@@ -21,6 +21,7 @@ import struct
 import unicodedata
 from dataclasses import dataclass, field
 
+from .feature import Feature
 from .protocol import ProtocolError, encode, read_message
 
 log = logging.getLogger("sysbridged")
@@ -170,13 +171,17 @@ class Transfer:
                 self.task.cancel()
 
 
-class Transfers:
+class Transfers(Feature):
+    phone_handlers = {"file_offer": "phone_message", "file_reject": "phone_message"}
+    agent_handlers = {"file_reject": "agent_reject"}
+    capabilities = ("files",)
+    phone_capabilities = ("files",)
     token_ttl = 60.0  # para abrir la conexión de datos
     incoming_timeout = 15.0
     idle_timeout = 30.0  # sin avanzar (el móvil no lee o no contesta)
 
     def __init__(self, daemon):
-        self.daemon = daemon
+        super().__init__(daemon)
         # Una transferencia a la vez por móvil: lo que sale del PC espera su turno; lo que ofrece el
         # móvil, si el turno no está libre, se rechaza con `busy`.
         self.locks: dict[str, asyncio.Lock] = {}
@@ -185,6 +190,18 @@ class Transfers:
         self.tokens: dict[str, Transfer] = {}  # token → transferencia que aún espera su conexión
         self.incoming: dict[str, Transfer] = {}  # transfer_id → subida que espera el descriptor
         self.tasks: set[asyncio.Task] = set()  # las subidas en marcha
+
+    async def on_permission(self, device_id: str, permission: str, allowed: bool) -> None:
+        if permission == "files" and not allowed:
+            self.cancel_device(device_id, "forbidden")
+
+    async def on_forget(self, device_id: str) -> None:
+        self.cancel_device(device_id, "cancelled")
+
+    async def agent_reject(self, agent, msg: dict) -> None:
+        # La extensión no puede guardar una subida (p. ej. no_space); la CLI no tiene nada que decir.
+        if agent.role == "extension":
+            self.extension_reject(msg)
 
     async def close(self) -> None:
         for t in list(self.active.values()):
@@ -492,7 +509,7 @@ class Transfers:
             error = "forbidden"
         elif lock.locked() or self.waiting.get(dev):
             error = "busy"
-        elif not any(a.role == "extension" for a in self.daemon.agents):
+        elif self.daemon.extension() is None:
             error = "no_session"
         else:
             error = None

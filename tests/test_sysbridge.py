@@ -494,7 +494,7 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         await phone.send({**self.NOTIF, "key": "otra"})
         await phone.send({"type": "ping", "t": 1})
         await phone.wait_event("pong")
-        self.assertNotIn(dev_id, self.daemon.notifications)
+        self.assertNotIn(dev_id, self.daemon.notifications.cache)
         await agent.send({"type": "set_permission", "device_id": dev_id, "permission": "notifications",
                           "allowed": True})
         await agent.wait("permission_result")

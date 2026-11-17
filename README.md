@@ -160,6 +160,12 @@ SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" cli/sysbridge emparejar
 tools/fake_phone.py pair 'sysbridge://pair?…'          # then: fake_phone.py run | command notify '{"title":"Hi"}'
 ```
 
+The daemon is split by feature. `server.py` only holds what is shared: phone state, permissions,
+unpairing and the sockets. Each feature (`commands.py`, `notifications.py`, `files.py`, `unlock.py`,
+`telemetry.py`…) is a `Feature` (`feature.py`) that lists the message types it handles and reacts to
+phones connecting, disconnecting, being forgotten or changing permissions. To add one, write the
+module and add it to `Daemon.features`.
+
 Android (`android/`): `:core` is the protocol in plain Kotlin, tested on the PC against the real
 dev daemon; `:app` is the Compose app.
 
