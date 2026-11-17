@@ -106,30 +106,42 @@ Open **SysBridge**, tap **Escanear el código** and scan the QR from Quick Setti
 enlace** on the PC and paste it). After that the app keeps the connection in a foreground service,
 reconnects on its own (saved addresses first, then mDNS `_sysbridge._tcp`), and starts at boot.
 
-- Dashboard: what the PC is doing right now, actions (lock, suspend, find PC, send the phone's
-  clipboard, media and volume), and live CPU, RAM, GPU, network, disk and process figures. Metrics
-  are only requested while the dashboard is on screen.
+The app has four sections (bottom bar on a phone, side rail on a tablet). It follows the phone's
+language: Spanish by default, English when the phone is in English.
+
+- **PC**: what the PC is doing right now (focused app and window title, or locked), and live CPU,
+  RAM, GPU, network, disk and process figures, plus the computer's details. Metrics are only
+  requested while this section is on screen.
+- **Control**: lock, suspend (asks first), find PC, send the phone's clipboard, media
+  (previous/play-pause/next) and volume. Actions the PC does not allow for this phone are hidden,
+  and change as soon as the PC changes them.
+- **Archivos**: **Elegir archivos** sends files to the PC's downloads folder; below, the files
+  received from the PC (in `Download/SysBridge`), newest first, tap to open.
+- **Ajustes**: the paired PC (name, user, address, status, fingerprint unlock) and **Olvidar este
+  PC**, which unpairs on both sides and deletes the phone's keys; the permissions the app needs,
+  each with why and whether it is granted (tap to change it); how long and how loud the phone rings
+  when the PC looks for it (5–120 s, 30 by default), with a test button.
+- If a permission the connection needs is missing (notifications, running in the background), the
+  PC section says so and **Revisar** opens the list.
 - Quick Settings tiles: **Bloquear PC** and **Buscar PC**.
-- Actions the PC does not allow for this phone are hidden, and change as soon as the PC changes them.
 - Share sheet → **Enviar al PC**: a link opens in the PC's browser; other text goes to its clipboard.
   Files (one or several, from any app) go to the PC's downloads folder, with a progress notification.
 - Files sent from the PC are saved in `Download/SysBridge`, with progress while they arrive and
   **Abrir** when they are done.
 - Links and text sent from the PC arrive as a notification: **Abrir**/**Copiar** for a link,
   **Copiar**/**Compartir** for text.
-- When the PC rings the phone, it plays the alarm tone even in silent mode. ⋮ → **Sonido al buscar
-  el móvil** sets how long (5–120 s, 30 by default) and how loud, with a test button.
-- If the connection drops, the dashboard and the persistent notification say **Reconectando…**.
-  A command cut off by a reconnect is resent once with the same id, and the PC does not run it twice.
-- Phone notifications on the PC: tap **Activar** on the dashboard hint (or ⋮ → **Notificaciones en
-  el PC**) and allow **SysBridge** in Android's notification access settings. Ongoing notifications
-  (music, downloads, navigation) are not sent; calls are. On the PC, a click hides a notification
-  there only; closing it (×, or *Clear all*) also clears it on the phone. Actions run on the
-  phone, and actions with a reply open a text box on the PC.
-- ⋮ → **Olvidar este PC** unpairs on both sides and deletes the phone's keys.
+- When the PC rings the phone, it plays the alarm tone even in silent mode.
+- If the connection drops, the top of the screen and the persistent notification say
+  **Reconectando…**. A command cut off by a reconnect is resent once with the same id, and the PC
+  does not run it twice.
+- Phone notifications on the PC: in **Ajustes**, tap *Notificaciones del móvil en el PC* and allow
+  **SysBridge** in Android's notification access settings. Ongoing notifications (music,
+  downloads, navigation) are not sent; calls are. On the PC, a click hides a notification there
+  only; closing it (×, or *Clear all*) also clears it on the phone. Actions run on the phone, and
+  actions with a reply open a text box on the PC.
 
-Allow the app to run unrestricted in the background (the dashboard offers it), or Android may drop
-the connection while the screen is off.
+Allow the app to run unrestricted in the background (**Ajustes** → *Funcionar en segundo plano*), or
+Android may drop the connection while the screen is off.
 
 ## Security model
 
@@ -183,11 +195,20 @@ dev daemon; `:app` is the Compose app.
 cd android
 JAVA_HOME=/opt/android-studio/jbr ./gradlew :core:test            # pairs and talks to a dev sysbridged
 JAVA_HOME=/opt/android-studio/jbr ./gradlew :app:assembleDebug :app:lintDebug
+JAVA_HOME=/opt/android-studio/jbr ./gradlew :app:recordRoborazziDebug  # screenshots of every screen
 ```
+
+`JAVA_HOME` is any JDK 17+ (Android Studio's `jbr`, or the one IntelliJ keeps in `~/.jdks`). The
+screenshot tests render the screens on the PC with Robolectric (light and dark, Spanish and English,
+a small phone) into `app/build/outputs/roborazzi/`; `verifyRoborazziDebug` fails if one changes.
 
 The extension and the panel read `SYSBRIDGE_RUNTIME_DIR` too. Run the panel from the repo with
 `SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" desktop/sysbridge-panel`. Keep the runtime dir path short, because Unix socket
 paths are limited to 108 bytes.
+
+`tools/probar-extension/probar.sh` runs the extension, its preferences and the panel in a headless
+nested GNOME Shell with a dev daemon and two simulated phones, and leaves screenshots. It keeps its
+own dconf, data and runtime dir, so it does not touch your session's settings or extensions.
 
 Don't test the `lock` command in a headless or nested GNOME Shell. Shell sessions started that
 way attach to your real logind session, so locking one sets `LockedHint` on your real session.

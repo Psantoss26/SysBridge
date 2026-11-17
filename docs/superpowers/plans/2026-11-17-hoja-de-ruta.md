@@ -1,5 +1,9 @@
 # SysBridge: hoja de ruta completa (espejo del móvil + funciones nuevas + rediseño)
 
+> **Estado (2026-11-17):** fase 0 casi cerrada: puntos 2–6 hechos, falta probar en el móvil real.
+> Detalle, decisiones y lo que queda en
+> [specs/2026-11-17-fase0-cimientos.md](../specs/2026-11-17-fase0-cimientos.md).
+
 ## Contexto
 
 SysBridge ya tiene: emparejado por QR con certificado fijado, sesión TLS con dedup de órdenes, métricas del PC,
