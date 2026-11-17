@@ -1,0 +1,188 @@
+{
+ "metrics": {
+  "time": 1794915490.023037,
+  "uptime": 5872.023037195206,
+  "cpu": {
+   "percent": 1.1,
+   "per_core": [
+    1,
+    1,
+    1,
+    0,
+    1,
+    1,
+    8,
+    0,
+    1,
+    0,
+    3,
+    0,
+    1,
+    0,
+    0,
+    0
+   ],
+   "freq": 1115,
+   "load": [
+    1.31,
+    1.46,
+    1.04
+   ]
+  },
+  "mem": {
+   "total": 32325906432,
+   "used": 11022090240,
+   "percent": 34.1
+  },
+  "swap": {
+   "total": 42949668864,
+   "used": 0,
+   "percent": 0.0
+  },
+  "disks": [
+   {
+    "mount": "/",
+    "fs": "ext4",
+    "total": 441788145664,
+    "used": 85070774272,
+    "percent": 20.3
+   },
+   {
+    "mount": "/home",
+    "fs": "ext4",
+    "total": 539307245568,
+    "used": 295408857088,
+    "percent": 57.7
+   }
+  ],
+  "disk_io": {
+   "read": 0.0,
+   "write": 0.0
+  },
+  "net": {
+   "rx": 2400.467848236848,
+   "tx": 849.2526179634704,
+   "addresses": [
+    "192.168.1.144",
+    "100.64.0.10"
+   ]
+  },
+  "gpu": [
+   {
+    "name": "NVIDIA GeForce RTX 3060 Laptop GPU",
+    "util": 0.0,
+    "mem_used": 15728640,
+    "mem_total": 6442450944,
+    "temp": 44.0,
+    "power": 10.32,
+    "fan": null
+   }
+  ],
+  "temps": {
+   "cpu": 47.75,
+   "disk": 33.85
+  },
+  "battery": {
+   "percent": 100,
+   "charging": true
+  },
+  "procs": {
+   "count": 437,
+   "top_cpu": [
+    {
+     "pid": 55197,
+     "name": "firefox",
+     "user": "usuario",
+     "cpu": 0.4,
+     "mem": 18010112
+    },
+    {
+     "pid": 7742,
+     "name": "gnome-shell",
+     "user": "usuario",
+     "cpu": 0.2,
+     "mem": 600907776
+    },
+    {
+     "pid": 5417,
+     "name": "code",
+     "user": "dnsmasq",
+     "cpu": 0.1,
+     "mem": 8953856
+    },
+    {
+     "pid": 10994,
+     "name": "python3",
+     "user": "usuario",
+     "cpu": 0.1,
+     "mem": 737476608
+    },
+    {
+     "pid": 38150,
+     "name": "pipewire",
+     "user": "usuario",
+     "cpu": 0.1,
+     "mem": 4192317440
+    },
+    {
+     "pid": 1,
+     "name": "systemd",
+     "user": "root",
+     "cpu": 0.0,
+     "mem": 17760256
+    },
+    {
+     "pid": 2,
+     "name": "Xwayland",
+     "user": "root",
+     "cpu": 0.0,
+     "mem": 0
+    },
+    {
+     "pid": 3,
+     "name": "nautilus",
+     "user": "root",
+     "cpu": 0.0,
+     "mem": 0
+    },
+    {
+     "pid": 4,
+     "name": "kworker/0",
+     "user": "root",
+     "cpu": 0.0,
+     "mem": 0
+    },
+    {
+     "pid": 5,
+     "name": "kthreadd",
+     "user": "root",
+     "cpu": 0.0,
+     "mem": 0
+    }
+   ],
+   "top_mem": []
+  },
+  "session": {
+   "locked": false,
+   "activity": {
+    "app": "Firefox",
+    "app_id": "firefox.desktop",
+    "title": "Plan de SysBridge — Mozilla Firefox"
+   },
+   "extension": true
+  }
+ },
+ "static": {
+  "hostname": "escritorio",
+  "os": "Ubuntu 26.04.1 LTS",
+  "kernel": "7.0.0-43-generic",
+  "cpu_model": "AMD Ryzen 7 6800H with Radeon Graphics",
+  "cores": 8,
+  "threads": 16,
+  "mem_total": 32325906432,
+  "gpus": [
+   "NVIDIA GeForce RTX 3060 Laptop GPU"
+  ],
+  "boot_time": 1794909618.0
+ }
+}

@@ -1,7 +1,186 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SysBridge</string>
+    <string name="app_name" translatable="false">SysBridge</string>
     <string name="share_label">Enviar al PC</string>
     <string name="tile_lock">Bloquear PC</string>
     <string name="tile_find">Buscar PC</string>
+
+    <!-- Navegación -->
+    <string name="nav_pc">PC</string>
+    <string name="nav_control">Control</string>
+    <string name="nav_files">Archivos</string>
+    <string name="nav_settings">Ajustes</string>
+
+    <!-- Estado de la conexión -->
+    <string name="state_connected">Conectado · %1$s</string>
+    <string name="connected">Conectado</string>
+    <string name="state_reconnecting">Reconectando…</string>
+    <string name="state_searching">Buscando el PC…</string>
+    <string name="state_paused">En pausa</string>
+    <string name="pc_default_name">PC</string>
+    <string name="hint_reconnecting_title">Reconectando con el PC</string>
+    <string name="hint_reconnecting_text">Se ha cortado la conexión (%1$s). Se reintenta sola.</string>
+    <string name="hint_not_found_title">No se encuentra el PC</string>
+    <string name="hint_not_found_text">%1$s. Comprueba que está encendido y en la misma red (o en Tailscale).</string>
+    <string name="hint_permissions_title">Faltan permisos</string>
+    <string name="hint_permissions_text">Sin ellos, la conexión o los avisos pueden fallar.</string>
+    <string name="hint_permissions_action">Revisar</string>
+    <string name="offline_title">Sin conexión con el PC</string>
+    <string name="offline_text">Las acciones vuelven en cuanto el móvil se conecte.</string>
+
+    <!-- Pantalla PC -->
+    <string name="now_on_pc">Ahora en el PC</string>
+    <string name="screen_locked">Pantalla bloqueada</string>
+    <string name="desktop">Escritorio</string>
+    <string name="extension_inactive">La extensión de GNOME no está activa: las órdenes no funcionarán.</string>
+    <string name="loading_pc">Cargando datos del PC…</string>
+    <string name="cpu">Procesador</string>
+    <string name="usage">Uso</string>
+    <string name="load">carga %1$s</string>
+    <string name="memory">Memoria</string>
+    <string name="ram">RAM</string>
+    <string name="swap">Intercambio</string>
+    <string name="used_of">%1$s de %2$s</string>
+    <string name="fan">ventilador %1$s</string>
+    <string name="net_disk">Red y disco</string>
+    <string name="download">Bajada</string>
+    <string name="upload">Subida</string>
+    <string name="read">Lectura</string>
+    <string name="write">Escritura</string>
+    <string name="disks">Discos</string>
+    <string name="processes">Procesos</string>
+    <string name="computer">Equipo</string>
+    <string name="host_name">Nombre</string>
+    <string name="system">Sistema</string>
+    <string name="kernel">Núcleo</string>
+    <string name="cpu_detail">%1$s (%2$d núcleos, %3$d hilos)</string>
+    <string name="uptime">Encendido</string>
+    <string name="battery">Batería</string>
+    <string name="charging_suffix">%1$d %% · cargando</string>
+    <string name="percent">%1$d %%</string>
+
+    <!-- Control -->
+    <string name="session">Sesión</string>
+    <string name="lock">Bloquear</string>
+    <string name="suspend">Suspender</string>
+    <string name="find_pc">Buscar PC</string>
+    <string name="clipboard">Portapapeles</string>
+    <string name="send_clipboard">Enviar el portapapeles</string>
+    <string name="send_clipboard_text">El texto del móvil se copia en el PC</string>
+    <string name="media">Multimedia</string>
+    <string name="previous">Anterior</string>
+    <string name="play_pause">Reproducir o pausar</string>
+    <string name="next">Siguiente</string>
+    <string name="volume">Volumen</string>
+    <string name="volume_down">Bajar volumen</string>
+    <string name="volume_up">Subir volumen</string>
+    <string name="mute">Silenciar</string>
+    <string name="unmute">Quitar silencio</string>
+    <string name="nothing_allowed">Este PC no permite acciones a este móvil. Se cambia en el PC, en las preferencias de SysBridge.</string>
+    <string name="done_locked">PC bloqueado</string>
+    <string name="done_suspending">Suspendiendo el PC</string>
+    <string name="done_find">El PC está pitando</string>
+    <string name="done_clipboard">Enviado al portapapeles del PC</string>
+    <string name="clipboard_empty">El portapapeles del móvil está vacío</string>
+    <string name="done_previous">Anterior</string>
+    <string name="done_play_pause">Reproducir/pausa</string>
+    <string name="done_next">Siguiente</string>
+    <string name="done_volume_down">Volumen −5</string>
+    <string name="done_volume_up">Volumen +5</string>
+    <string name="done_muted">Silenciado</string>
+    <string name="done_unmuted">Sonido activado</string>
+    <string name="suspend_title">¿Suspender el PC?</string>
+    <string name="suspend_text">Se perderá la conexión hasta que el PC despierte.</string>
+    <string name="cancel">Cancelar</string>
+
+    <!-- Archivos -->
+    <string name="send_to_pc">Enviar al PC</string>
+    <string name="send_to_pc_text">Llegan a la carpeta de descargas del PC. También puedes usar Compartir desde cualquier app.</string>
+    <string name="choose_files">Elegir archivos</string>
+    <string name="received_from_pc">Recibidos del PC</string>
+    <string name="received_empty">Lo que envíes desde el PC aparecerá aquí y en Descargas/SysBridge.</string>
+    <string name="refresh">Actualizar</string>
+    <string name="open_with_failed">No hay ninguna app para abrir este archivo</string>
+    <plurals name="sending_files">
+        <item quantity="one">Enviando 1 archivo al PC</item>
+        <item quantity="other">Enviando %1$d archivos al PC</item>
+    </plurals>
+    <plurals name="unreadable_files">
+        <item quantity="one">(1 no se pudo leer)</item>
+        <item quantity="other">(%1$d no se pudieron leer)</item>
+    </plurals>
+    <string name="read_failed_one">No se pudo leer el archivo</string>
+    <string name="read_failed_many">No se pudieron leer los archivos</string>
+
+    <!-- Ajustes -->
+    <string name="paired_pc">PC emparejado</string>
+    <string name="pc_user">Usuario</string>
+    <string name="pc_address">Dirección</string>
+    <string name="pc_status">Estado</string>
+    <string name="unlock">Desbloqueo con huella</string>
+    <string name="unlock_on">Activo: el PC te pedirá la huella al iniciar sesión</string>
+    <string name="unlock_no_key">Este móvil no creó la clave de huella al emparejarse</string>
+    <string name="unlock_off_pc">El PC no lo tiene activado (./instalar.sh --huella)</string>
+    <string name="forget_pc">Olvidar este PC</string>
+    <string name="forget_title">¿Olvidar %1$s?</string>
+    <string name="forget_text">El móvil borrará sus claves y el PC dejará de reconocerlo. Para volver a usarlo tendrás que emparejarlo otra vez.</string>
+    <string name="forget">Olvidar</string>
+    <string name="app_permissions">Permisos de la app</string>
+    <string name="app_permissions_text">Lo que hace falta para que todo funcione. Pulsa uno para cambiarlo.</string>
+    <string name="granted">Concedido</string>
+    <string name="missing">Falta</string>
+    <string name="optional">Opcional</string>
+    <string name="perm_notifications">Notificaciones</string>
+    <string name="perm_notifications_why">El aviso fijo de la conexión, los archivos y lo que mandes desde el PC</string>
+    <string name="perm_battery">Funcionar en segundo plano</string>
+    <string name="perm_battery_why">Sin esto, Android corta la conexión con la pantalla apagada</string>
+    <string name="perm_listener">Notificaciones del móvil en el PC</string>
+    <string name="perm_listener_why">Ver los avisos del móvil en el PC y contestar desde allí</string>
+    <string name="perm_fullscreen">Aviso de huella a pantalla completa</string>
+    <string name="perm_fullscreen_why">Para aprobar el inicio de sesión del PC con el móvil bloqueado</string>
+    <string name="ring_title">Buscar el móvil</string>
+    <string name="ring_text">Cuando el PC busca el móvil, suena el tono de alarma aunque esté en silencio.</string>
+    <string name="ring_duration">Duración: %1$d s</string>
+    <string name="ring_volume">Volumen: %1$d %%</string>
+    <string name="ring_test">Probar</string>
+    <string name="ring_stop">Parar</string>
+    <string name="ring_test_source">La prueba</string>
+    <string name="about">Acerca de</string>
+    <string name="version">Versión</string>
+    <string name="about_text">Enlaza este móvil con un PC Ubuntu por la red local, sin nube.</string>
+
+    <!-- Emparejar -->
+    <string name="pair_title">Enlaza tu PC</string>
+    <string name="pair_help">En el PC, abre Ajustes rápidos → Móviles → «Emparejar un móvil…» y escanea el código.</string>
+    <string name="pair_busy">Emparejando…</string>
+    <string name="pair_scan">Escanear el código</string>
+    <string name="pair_or_paste">o pulsa «Copiar enlace» en el PC y pégalo aquí</string>
+    <string name="pair_with_link">Emparejar con el enlace</string>
+    <string name="pair_confirm_title">¿Emparejar con este PC?</string>
+    <string name="pair_confirm_user">%1$s (usuario %2$s)</string>
+    <string name="pair_bad_link">El enlace no es válido</string>
+    <string name="pair">Emparejar</string>
+    <string name="pair_failed">No se pudo emparejar</string>
+    <string name="pair_scanner_failed">No se pudo abrir el escáner: %1$s</string>
+
+    <!-- Errores de las órdenes -->
+    <string name="err_generic">No se pudo</string>
+    <string name="err_locked">El PC está bloqueado</string>
+    <string name="err_timeout">El PC no responde</string>
+    <string name="err_disconnected">Sin conexión con el PC</string>
+    <string name="err_unpaired">Primero empareja un PC</string>
+    <string name="err_no_session">No hay sesión abierta en el PC</string>
+    <string name="err_no_player">No hay nada reproduciéndose</string>
+    <string name="err_unknown_action">El PC no sabe hacer eso: actualízalo</string>
+    <string name="err_bad_args">Datos no válidos</string>
+    <string name="err_forbidden">El PC no permite eso a este móvil</string>
+    <string name="err_expired">La orden llegó tarde al PC y no se hizo</string>
+    <string name="err_busy">El PC está con otra transferencia</string>
+    <string name="err_no_space">No hay espacio en el PC</string>
+    <string name="err_bad_hash">El archivo llegó dañado; vuelve a enviarlo</string>
+    <string name="err_write_failed">No se pudo guardar el archivo</string>
+    <string name="err_bad_token">El PC rechazó la transferencia; vuelve a enviarla</string>
+    <string name="err_cancelled">Se canceló la transferencia</string>
+    <string name="err_io">Se cortó la transferencia</string>
+    <string name="err_other">No se pudo (%1$s)</string>
 </resources>

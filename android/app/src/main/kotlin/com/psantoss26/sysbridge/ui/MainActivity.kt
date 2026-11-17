@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
                 val state by Link.state.collectAsStateWithLifecycle()
                 val link by incoming.collectAsStateWithLifecycle()
                 if (state is LinkState.Unpaired) PairScreen(link, onLinkUsed = { incoming.value = null })
-                else Dashboard(state)
+                else AppScaffold(state)
             }
         }
     }

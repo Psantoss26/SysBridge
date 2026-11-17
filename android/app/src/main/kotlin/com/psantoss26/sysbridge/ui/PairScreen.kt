@@ -38,6 +38,8 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.psantoss26.sysbridge.Link
+import com.psantoss26.sysbridge.R
+import androidx.compose.ui.res.stringResource
 import com.psantoss26.sysbridge.core.PairInfo
 import kotlinx.coroutines.launch
 
@@ -62,7 +64,7 @@ fun PairScreen(incoming: String?, onLinkUsed: () -> Unit) {
             try {
                 Link.pair(info)
             } catch (e: Exception) {
-                error = e.message ?: "No se pudo emparejar"
+                error = e.message ?: ctx.getString(R.string.pair_failed)
             } finally {
                 busy = false
             }
@@ -74,15 +76,17 @@ fun PairScreen(incoming: String?, onLinkUsed: () -> Unit) {
         val info = remember(incoming) { runCatching { PairInfo.parse(incoming) }.getOrNull() }
         AlertDialog(
             onDismissRequest = onLinkUsed,
-            title = { Text("¿Emparejar con este PC?") },
+            title = { Text(stringResource(R.string.pair_confirm_title)) },
             text = {
-                Text(info?.let { "${it.server.name}${if (it.server.user.isNotEmpty()) " (usuario ${it.server.user})" else ""}" }
-                    ?: "El enlace no es válido")
+                Text(info?.let {
+                    if (it.server.user.isNotEmpty()) stringResource(R.string.pair_confirm_user, it.server.name, it.server.user)
+                    else it.server.name
+                } ?: stringResource(R.string.pair_bad_link))
             },
             confirmButton = {
-                TextButton(enabled = info != null, onClick = { onLinkUsed(); pair(incoming) }) { Text("Emparejar") }
+                TextButton(enabled = info != null, onClick = { onLinkUsed(); pair(incoming) }) { Text(stringResource(R.string.pair)) }
             },
-            dismissButton = { TextButton(onClick = onLinkUsed) { Text("Cancelar") } },
+            dismissButton = { TextButton(onClick = onLinkUsed) { Text(stringResource(R.string.cancel)) } },
         )
     }
 
@@ -97,16 +101,16 @@ fun PairScreen(incoming: String?, onLinkUsed: () -> Unit) {
         ) {
             Spacer(Modifier.height(32.dp))
             Icon(Icons.Rounded.Devices, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("Enlaza tu PC", style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.pair_title), style = MaterialTheme.typography.headlineMedium)
             Text(
-                "En el PC, abre el menú de SysBridge en la barra superior, pulsa «Emparejar un móvil…» y escanea el código.",
+                stringResource(R.string.pair_help),
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
             if (busy) {
                 CircularProgressIndicator()
-                Text("Emparejando…")
+                Text(stringResource(R.string.pair_busy))
             } else {
                 Button(
                     onClick = {
@@ -114,15 +118,15 @@ fun PairScreen(incoming: String?, onLinkUsed: () -> Unit) {
                         val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
                         GmsBarcodeScanning.getClient(ctx, options).startScan()
                             .addOnSuccessListener { code -> code.rawValue?.let(::pair) }
-                            .addOnFailureListener { e -> error = "No se pudo abrir el escáner: ${e.message}" }
+                            .addOnFailureListener { e -> error = ctx.getString(R.string.pair_scanner_failed, e.message ?: "") }
                     },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                 ) {
                     Icon(Icons.Rounded.QrCodeScanner, null)
                     Spacer(Modifier.size(8.dp))
-                    Text("Escanear el código")
+                    Text(stringResource(R.string.pair_scan))
                 }
-                Text("o pulsa «Copiar enlace» en el PC y pégalo aquí", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(stringResource(R.string.pair_or_paste), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = pasted,
@@ -131,7 +135,7 @@ fun PairScreen(incoming: String?, onLinkUsed: () -> Unit) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                TextButton(enabled = pasted.isNotBlank(), onClick = { pair(pasted) }) { Text("Emparejar con el enlace") }
+                TextButton(enabled = pasted.isNotBlank(), onClick = { pair(pasted) }) { Text(stringResource(R.string.pair_with_link)) }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
         }

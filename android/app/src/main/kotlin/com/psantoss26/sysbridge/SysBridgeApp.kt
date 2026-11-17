@@ -7,6 +7,7 @@ import android.app.NotificationManager
 class SysBridgeApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        instance = this
         Link.init(this)
         getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
             NotificationChannel(CH_LINK, "Conexión con el PC", NotificationManager.IMPORTANCE_LOW).apply {
@@ -33,6 +34,10 @@ class SysBridgeApp : Application() {
     }
 
     companion object {
+        /** Para los textos traducidos fuera de una pantalla (errores, avisos). */
+        lateinit var instance: SysBridgeApp
+            private set
+
         const val CH_LINK = "link"
         const val CH_RING = "ring"
         const val CH_SHARE = "share"

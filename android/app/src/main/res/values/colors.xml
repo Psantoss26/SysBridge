@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FF101418</color>
+    <!-- Fondo de la ventana antes de que pinte Compose: claro, y oscuro en values-night. -->
+    <color name="bg">#FFF6FAFE</color>
     <color name="icon_bg">#FF1B5E7A</color>
 </resources>
