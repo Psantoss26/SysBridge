@@ -45,9 +45,11 @@ export function cancelTransfers() {
     pending.clear();
 }
 
-// La carpeta de descargas del usuario (XDG; hoy ~/Descargas). La crea si no existe.
-export function downloadsDir() {
-    const path = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) ||
+// Dónde se guardan los archivos recibidos: la carpeta elegida en las preferencias (ruta absoluta) o,
+// si no hay, la de descargas del usuario (XDG; hoy ~/Descargas). La crea si no existe.
+export function downloadsDir(chosen = '') {
+    const path = (chosen && GLib.path_is_absolute(chosen) ? chosen : '') ||
+        GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) ||
         GLib.build_filenamev([GLib.get_home_dir(), 'Descargas']);
     const dir = Gio.File.new_for_path(path);
     try {
@@ -175,7 +177,7 @@ function deleteQuietly(file) {
 // Cancelar (cancelTransfers) mientras se espera `file_done` no deja de leer: cierra el lado de
 // escritura de la conexión, el servicio ve el EOF y decide. Si ya había acabado manda `file_done` ok y
 // el archivo se guarda; si no, cancela y cierra, y el .part se borra.
-export async function receiveFile(msg, client) {
+export async function receiveFile(msg, client, chosenDir = '') {
     const tid = msg.transfer_id;
     if (typeof tid !== 'string' || !TRANSFER_ID_RE.test(tid))
         return {ok: false, error: 'bad_args'};
@@ -192,7 +194,7 @@ export async function receiveFile(msg, client) {
     try {
         let dir, stream;
         try {
-            dir = downloadsDir();
+            dir = downloadsDir(chosenDir);
             const size = Number.isSafeInteger(msg.size) && msg.size > 0 ? msg.size : 0;
             let free = null;
             try {

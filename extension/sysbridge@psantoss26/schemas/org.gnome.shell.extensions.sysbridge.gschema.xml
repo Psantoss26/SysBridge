@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="sysbridge">
+  <schema id="org.gnome.shell.extensions.sysbridge" path="/org/gnome/shell/extensions/sysbridge/">
+    <key name="show-battery" type="b">
+      <default>true</default>
+      <summary>Batería del móvil en la barra superior</summary>
+      <description>Muestra el porcentaje junto al icono del móvil mientras está conectado.</description>
+    </key>
+    <key name="notification-banners" type="b">
+      <default>true</default>
+      <summary>Avisos emergentes de las notificaciones del móvil</summary>
+      <description>Si está desactivado, las notificaciones del móvil van a la lista sin banner ni sonido.</description>
+    </key>
+    <key name="muted-apps" type="as">
+      <default>[]</default>
+      <summary>Apps del móvil silenciadas</summary>
+      <description>Paquetes de Android cuyas notificaciones no se muestran en el PC.</description>
+    </key>
+    <key name="known-apps" type="a{ss}">
+      <default>{}</default>
+      <summary>Apps del móvil vistas</summary>
+      <description>Paquete → nombre de las apps que han mandado alguna notificación, para elegirlas en las preferencias.</description>
+    </key>
+    <key name="download-dir" type="s">
+      <default>''</default>
+      <summary>Carpeta para los archivos recibidos</summary>
+      <description>Ruta absoluta. Vacía: la carpeta de descargas del usuario.</description>
+    </key>
+    <key name="toggle-panel" type="as">
+      <default><![CDATA[['<Super><Alt>p']]]></default>
+      <summary>Atajo para abrir el panel del móvil</summary>
+    </key>
+  </schema>
+</schemalist>

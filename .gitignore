@@ -19,3 +19,6 @@ android/.idea/
 # Varios
 .claude/
 *.log
+
+# Extensión: esquema compilado (se genera al instalar)
+extension/*/schemas/gschemas.compiled

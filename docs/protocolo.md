@@ -234,6 +234,8 @@ Agent → daemon: `status`, `pair_start` (reply `pairing {uri, qr_png (base64), 
 `share {kind, content, device_id?}` (reply `share_result {ok, error?}`; errors `bad_args`,
 `not_connected`, `unsupported` when no connected phone declared `share`),
 `set_permission {device_id, permission, allowed}` (reply `permission_result {ok}`),
+`rename_device {device_id, name}` (reply `rename_result {ok}`; 1–64 printable characters, the name
+the PC shows for that phone),
 `notification_action {device_id, key, action, reply?}` / `notification_dismiss {device_id, key}`
 (reply `notification_result {ok, key, error?}`; errors `not_connected`, `unknown_notification`,
 `bad_args`), `file_reject {transfer_id, error}` (extension only: it cannot save an incoming file,

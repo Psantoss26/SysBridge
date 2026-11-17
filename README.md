@@ -9,11 +9,15 @@ Links an Android phone to an Ubuntu/GNOME PC over the local network (or Tailscal
 - **Phone notifications on the PC** (optional): they show up in GNOME's notification list, one
   entry per app, with their actions and quick replies; closing one on the PC closes it on the phone.
   An incoming call pauses whatever is playing on the PC.
-- **Phone in the top bar**: battery and connection, ring the phone, send it the clipboard (link or
-  text), per-phone permissions, QR pairing, unpair. Notices when the phone reaches 80 % and 100 %
-  while charging, and when it drops to 15 %.
+- **Phone in Quick Settings**: a *Móviles* button with the battery and connection, and a menu to
+  ring the phone, send it the clipboard (link or text) or files. The top bar shows the phone icon
+  and battery only while a phone is connected. Notices when the phone reaches 80 % and 100 % while
+  charging, and when it drops to 15 %.
+- **Preferences** (Extensions → SysBridge, or *Ajustes de SysBridge* in the menu): QR pairing,
+  rename or unpair each phone, its permissions, which phone apps may show notifications, banners
+  on or off, the folder for received files and the shortcut for the phone panel.
 - **Files both ways**: share any files from the phone and they land in `~/Descargas`; send files from
-  the top bar or the CLI and they land in the phone's `Download/SysBridge`. No cloud, no cable.
+  Quick Settings or the CLI and they land in the phone's `Download/SysBridge`. No cloud, no cable.
 - **Unlock with the phone's fingerprint** (optional): the login/unlock screen asks the phone, which
   signs the request with a key that only works after a strong biometric check.
 
@@ -63,22 +67,23 @@ Uninstall with `./desinstalar.sh`. Add `--purgar` to also delete the PC identity
 
 ## Use
 
-- Top bar → phone icon → **Emparejar un móvil…** shows the pairing QR. `sysbridge emparejar` does
+- Quick Settings → **Móviles** → **Emparejar un móvil…** (or the preferences) shows the pairing QR. `sysbridge emparejar` does
   the same in the terminal.
 - `sysbridge estado` lists the paired phones; `sysbridge buscar` rings them; `sysbridge olvidar <name|id>`
   unpairs one.
 - `sysbridge enviar https://…` (or `sysbridge enviar some text`, or `echo … | sysbridge enviar`) sends a
   link or text to the phone. It arrives as a notification with **Abrir**/**Copiar**; nothing opens
   by itself. `--movil <name|id>` picks one phone when several are connected.
-- `sysbridge enviar-archivo foto.jpg informe.pdf` (or top bar → **Enviar archivos…**) sends files to
+- `sysbridge enviar-archivo foto.jpg informe.pdf` (or Quick Settings → **Móviles** → **Enviar archivos…**) sends files to
   the phone, one at a time, with progress. `--movil` works here too.
-- Files shared from the phone are saved in your downloads folder (`~/Descargas`). A file never
+- Files shared from the phone are saved in your downloads folder (`~/Descargas`), or in the folder
+  chosen in the preferences. A file never
   overwrites another (`foto (1).jpg`), and a half-received one stays hidden as `.sysbridge-*.part`
   until it is complete and checked. The notice has **Abrir** and **Mostrar en la carpeta**.
 - `sysbridge permisos` shows what each phone may do; `sysbridge permisos power=no media=si --movil Pixel`
   changes it. Permissions: `power` (lock, suspend), `media` (media keys, volume), `share`
   (notifications, links, clipboard), `find` (find my PC), `notifications` (show the phone's
-  notifications on the PC), `files` (send and receive files, on by default). The extension menu has the same switches.
+  notifications on the PC), `files` (send and receive files, on by default). The extension preferences have the same switches.
 - Battery notices are set in `/etc/sysbridge/config.json`: `"battery_alerts": [80, 100]` (charging
   thresholds, `[]` to turn them off) and `"battery_low": 15` (`null` to turn it off). Restart
   `sysbridged` after changing them. Each notice fires once per charge cycle.
@@ -92,7 +97,7 @@ Build and install the app (needs USB or wireless debugging on the phone):
 cd android && JAVA_HOME=/opt/android-studio/jbr ./gradlew installDebug
 ```
 
-Open **SysBridge**, tap **Escanear el código** and scan the QR from the top bar (or tap **Copiar
+Open **SysBridge**, tap **Escanear el código** and scan the QR from Quick Settings (or tap **Copiar
 enlace** on the PC and paste it). After that the app keeps the connection in a foreground service,
 reconnects on its own (saved addresses first, then mDNS `_sysbridge._tcp`), and starts at boot.
 

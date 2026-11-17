@@ -139,7 +139,7 @@ corta si se retira el permiso.
 ### Acoplado (extensión, `lib/dock.js`)
 - Detectar la ventana por `wm_class` en `display 'window-created'`; `make_above()`, `stick()` y
   `move_resize_frame` al borde derecho del área de trabajo del monitor elegido, alto completo y ancho por
-  relación de aspecto. Plegar a una pestaña fina y desplegar con atajo (`Super+P`, configurable en prefs) o desde
+  relación de aspecto. Plegar a una pestaña fina y desplegar con atajo (`Super+Alt+P` (Super+P ya es de GNOME), configurable en prefs) o desde
   Ajustes rápidos («Ver el móvil»). Recolocar al cambiar monitores.
 
 **Cierre**: desde el PC se abre el panel, el móvil pide permiso, se ve la pantalla con <150 ms en LAN a

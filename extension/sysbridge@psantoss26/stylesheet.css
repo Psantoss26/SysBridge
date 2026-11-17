@@ -1,11 +1,21 @@
+/* Sin colores fijos: todo hereda del tema de GNOME Shell (claro u oscuro, y contraste alto). */
+
 .sysbridge-battery {
     padding-left: 4px;
     font-feature-settings: "tnum";
 }
 
-.sysbridge-offline .system-status-icon,
-.sysbridge-offline .popup-menu-icon {
-    opacity: 0.45;
+/* Texto secundario (notas del menú, ayudas de los diálogos). */
+.sysbridge-dim,
+.sysbridge-pair-help,
+.sysbridge-pair-status,
+.sysbridge-reply-quote {
+    opacity: 0.7;
+}
+
+.sysbridge-offline .popup-menu-icon,
+.sysbridge-offline .popup-menu-item > StLabel {
+    opacity: 0.55;
 }
 
 .sysbridge-pair-box {
@@ -20,18 +30,17 @@
 
 .sysbridge-pair-help {
     text-align: center;
-    color: #c0bfbc;
 }
 
+/* El QR necesita fondo blanco en los dos temas para que lo lea la cámara. */
 .sysbridge-qr {
-    background-color: #ffffff;
+    background-color: white;
     border-radius: 12px;
     padding: 12px;
 }
 
 .sysbridge-pair-status {
     font-feature-settings: "tnum";
-    color: #9a9996;
 }
 
 .sysbridge-reply-box {
@@ -46,6 +55,5 @@
 }
 
 .sysbridge-reply-quote {
-    color: #c0bfbc;
     max-width: 420px;
 }

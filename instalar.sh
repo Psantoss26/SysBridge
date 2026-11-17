@@ -108,6 +108,7 @@ DEST="$HOME_U/.local/share/gnome-shell/extensions/$EXT_UUID"
 sudo -u "$USUARIO" mkdir -p "$(dirname "$DEST")"
 rm -rf "$DEST"
 sudo -u "$USUARIO" cp -r "$SRC/extension/$EXT_UUID" "$DEST"
+sudo -u "$USUARIO" glib-compile-schemas "$DEST/schemas"
 UID_U=$(id -u "$USUARIO")
 if sudo -u "$USUARIO" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_U/bus" \
         gnome-extensions enable "$EXT_UUID" 2>/dev/null; then

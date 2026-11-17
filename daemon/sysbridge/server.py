@@ -72,7 +72,8 @@ class Daemon:
         # Lo que no es de ninguna función en concreto.
         self.phone_handlers = {"ping": self._phone_ping, "unpair": self._phone_unpair}
         self.agent_handlers = {"hello": self._agent_hello, "status": self._agent_status,
-                               "unpair": self._agent_unpair, "set_permission": self._agent_set_permission}
+                               "unpair": self._agent_unpair, "set_permission": self._agent_set_permission,
+                               "rename_device": self._agent_rename}
         # Lo que este PC sabe hacer (welcome) y lo que entiende de la app (hello).
         self.capabilities: list[str] = ["permissions", "channels"]
         self.phone_capabilities: set[str] = set()
@@ -268,6 +269,16 @@ class Daemon:
     async def _agent_unpair(self, agent: Agent, msg: dict) -> None:
         ok = await self.unpair(str(msg.get("device_id")))
         await agent.conn.send({"type": "unpair_result", "ok": ok})
+
+    async def _agent_rename(self, agent: Agent, msg: dict) -> None:
+        dev = self.store.devices.get(msg.get("device_id")) if isinstance(msg.get("device_id"), str) else None
+        name = msg.get("name").strip() if isinstance(msg.get("name"), str) else ""
+        ok = dev is not None and 0 < len(name) <= 64 and name.isprintable()
+        if ok:
+            dev["name"] = name
+            self.store.save()
+            await self.broadcast_status()
+        await agent.conn.send({"type": "rename_result", "ok": ok})
 
     async def _agent_set_permission(self, agent: Agent, msg: dict) -> None:
         ok = await self.set_permission(str(msg.get("device_id")), str(msg.get("permission")),

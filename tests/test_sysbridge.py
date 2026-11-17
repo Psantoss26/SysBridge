@@ -387,6 +387,18 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         agent.close()
         ext.close()
 
+    async def test_rename_device(self):
+        phone = await self.paired_phone()
+        dev_id = phone.state["device_id"]
+        agent = await Agent.open(self.runtime)
+        for name, ok in (("  Móvil de Pablo  ", True), ("", False), ("x" * 65, False), ("a\nb", False)):
+            await agent.send({"type": "rename_device", "device_id": dev_id, "name": name})
+            self.assertEqual((await agent.wait("rename_result"))["ok"], ok, name)
+        await agent.send({"type": "rename_device", "device_id": "nadie", "name": "X"})
+        self.assertFalse((await agent.wait("rename_result"))["ok"])
+        self.assertEqual(self.daemon.store.devices[dev_id]["name"], "Móvil de Pablo")
+        agent.close()
+
     async def test_duplicate_command_runs_once(self):
         phone = await self.paired_phone()
         ext = await Agent.open(self.runtime, role="extension")

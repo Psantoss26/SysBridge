@@ -89,9 +89,18 @@ class ReplyDialog extends ModalDialog.ModalDialog {
 // --- gestor ----------------------------------------------------------------------
 
 export class PhoneNotifications {
-    constructor({client, multiDevice}) {
+    constructor({client, settings, multiDevice}) {
         this._client = client;
+        this._settings = settings;
         this._multiDevice = multiDevice;
+        // Al silenciar una app en las preferencias, sus notificaciones se quitan de aquí (no del móvil).
+        this._mutedId = settings.connect('changed::muted-apps', () => {
+            const muted = new Set(settings.get_strv('muted-apps'));
+            for (const item of [...this._items.values()]) {
+                if (muted.has(item.app))
+                    this._drop(item, SOURCE_CLOSED);
+            }
+        });
         this._sources = new Map(); // `${device_id}\n${app}` -> MessageTray.Source
         this._items = new Map(); // `${device_id}\n${key}` -> item
         this._dialog = null;
@@ -100,9 +109,14 @@ export class PhoneNotifications {
     show(msg) {
         if (!msg.device_id || !msg.key || !msg.app)
             return;
+        this._remember(msg.app, msg.app_name);
+        if (this._settings.get_strv('muted-apps').includes(msg.app))
+            return;
         const id = `${msg.device_id}\n${msg.key}`;
         const old = this._items.get(id);
-        const silent = msg.silent === true;
+        // Sin avisos emergentes (preferencias), todo va a la lista sin banner ni sonido; las llamadas no.
+        const silent = msg.silent === true ||
+            (msg.category !== 'call' && !this._settings.get_boolean('notification-banners'));
 
         // Una actualización silenciosa (progreso, el mismo mensaje otra vez…) se cambia en su sitio.
         if (old && silent) {
@@ -120,7 +134,7 @@ export class PhoneNotifications {
             acknowledged: silent,
             sound: silent ? null : SOUND,
         });
-        const item = {id, deviceId: msg.device_id, key: msg.key, notification: n, handled: false};
+        const item = {id, deviceId: msg.device_id, key: msg.key, app: msg.app, notification: n, handled: false};
         this._fill(item, msg);
         this._items.set(id, item);
 
@@ -157,8 +171,20 @@ export class PhoneNotifications {
     }
 
     destroy() {
+        this._settings.disconnect(this._mutedId);
         this.clear();
         this._client = null;
+        this._settings = null;
+    }
+
+    // Apunta la app para poder silenciarla desde las preferencias (solo cuando es nueva o cambia el nombre).
+    _remember(app, appName) {
+        const name = appName || app;
+        const known = this._settings.get_value('known-apps').deepUnpack();
+        if (known[app] === name)
+            return;
+        known[app] = name;
+        this._settings.set_value('known-apps', new GLib.Variant('a{ss}', known));
     }
 
     _source(msg) {
