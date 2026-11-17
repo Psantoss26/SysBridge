@@ -24,6 +24,8 @@ class AgentClient:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="sysbridge-agent", daemon=True)
+        self._next_rid = 0
+        self._waiting: dict[str, object] = {}  # rid → callback(respuesta), en el hilo de GTK
 
     @property
     def connected(self) -> bool:
@@ -52,6 +54,29 @@ class AgentClient:
             except OSError:
                 return False
 
+    def request(self, method: str, params: dict | None, device_id: str | None, callback) -> None:
+        """Petición al móvil (SMS, contactos…). `callback(resp)` llega en el hilo de GTK con
+        `{ok, data}` o `{ok: False, error}`; si no se pudo ni mandar, con `error: "no_service"`."""
+        self._next_rid += 1
+        rid = f"p{self._next_rid}"
+        msg = {"type": "phone_request", "rid": rid, "method": method, "params": params or {}}
+        if device_id:
+            msg["device_id"] = device_id
+        self._waiting[rid] = callback
+        if not self.send(msg):
+            self._waiting.pop(rid, None)
+            GLib.idle_add(callback, {"ok": False, "error": "no_service"})
+
+    def _resolve(self, msg: dict) -> None:
+        cb = self._waiting.pop(msg.get("rid"), None)
+        if cb is not None:
+            cb(msg)
+
+    def _fail_waiting(self) -> None:
+        waiting, self._waiting = self._waiting, {}
+        for cb in waiting.values():
+            cb({"ok": False, "error": "no_service"})
+
     def _run(self) -> None:
         path = os.path.join(RUNTIME_DIR, "agent.sock")
         while not self._stop.is_set():
@@ -73,13 +98,16 @@ class AgentClient:
                             msg = json.loads(line)
                         except ValueError:
                             continue
-                        if isinstance(msg, dict):
+                        if isinstance(msg, dict) and msg.get("type") == "phone_response":
+                            GLib.idle_add(self._resolve, msg)
+                        elif isinstance(msg, dict):
                             GLib.idle_add(self._on_message, msg)
             except (OSError, ValueError):
                 pass
             with self._lock:
                 self._sock = None
             s.close()
+            GLib.idle_add(self._fail_waiting)
             GLib.idle_add(self._on_disconnected)
             if not self._stop.is_set():
                 self._stop.wait(RECONNECT_SECONDS)

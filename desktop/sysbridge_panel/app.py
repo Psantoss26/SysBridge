@@ -21,6 +21,8 @@ class PanelApp(Adw.Application):
         self._window: PanelWindow | None = None
         self.add_main_option("pantalla", ord("p"), GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
                              "Abrir la pantalla del móvil", None)
+        self.add_main_option("mensajes", ord("m"), GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
+                             "Abrir los mensajes del móvil", None)
         for name, callback in (("preferences", self._preferences), ("about", self._about),
                                ("quit", lambda *_: self.quit())):
             action = Gio.SimpleAction.new(name, None)
@@ -39,6 +41,8 @@ class PanelApp(Adw.Application):
         self.do_activate()
         if cmdline.get_options_dict().contains("pantalla"):
             self._window.show_screen()
+        elif cmdline.get_options_dict().contains("mensajes"):
+            self._window.show_messages()
         files = [cmdline.create_file_for_arg(a).get_path() for a in cmdline.get_arguments()[1:]]
         if files := [f for f in files if f]:
             self._window.send_paths(files)  # «Abrir con» o la terminal: se envían al móvil

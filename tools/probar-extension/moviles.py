@@ -8,6 +8,33 @@ sys.path[:0] = [str(repo / "daemon"), str(repo / "tools")]
 from sysbridge.server import Daemon
 from fake_phone import FakePhone
 
+NOW = 1794931200000  # 17/11/2026 a las 13:20 (ms)
+THREADS = [
+    {"thread_id": 1, "address": "+34600111222", "name": "Ana García", "snippet": "¿Vienes a cenar el viernes?", "date": NOW - 300000, "unread": 2, "out": False},
+    {"thread_id": 2, "address": "+34600333444", "name": "Luis", "snippet": "Te paso el PDF ahora", "date": NOW - 7200000, "unread": 0, "out": True},
+    {"thread_id": 3, "address": "22333", "snippet": "Tu código de verificación es 482913", "date": NOW - 90000000, "unread": 0, "out": False},
+]
+MESSAGES = [
+    {"id": 1, "address": "+34600111222", "body": "Hola! Qué tal el viaje?", "date": NOW - 4000000, "out": False, "read": True},
+    {"id": 2, "address": "+34600111222", "body": "Genial, ya en casa. Mañana te cuento con calma", "date": NOW - 3900000, "out": True, "read": True},
+    {"id": 3, "address": "+34600111222", "body": "Vale 😊", "date": NOW - 3800000, "out": False, "read": True},
+    {"id": 4, "address": "+34600111222", "body": "¿Vienes a cenar el viernes?", "date": NOW - 300000, "out": False, "read": False},
+]
+
+
+def sms_demo(method, params):
+    if method == "sms_threads":
+        return True, {"threads": THREADS}
+    if method == "sms_messages":
+        return True, {"messages": MESSAGES if params["thread_id"] == 1 else []}
+    if method == "sms_send":
+        print("FASE3 sms_send", params, flush=True)
+        return True, {}
+    if method == "contacts_search":
+        return True, {"contacts": [{"name": "Ana García", "numbers": ["+34600111222"]}]}
+    return False, "unsupported"
+
+
 def nal_units(data):
     starts, i = [], 0
     while (i := data.find(b"\x00\x00\x01", i)) != -1:
@@ -99,7 +126,7 @@ async def main():
     for name, batt in (("Pixel 9", 77), ("Galaxy Tab", 31)):
         uri = d.pairing.start()["uri"]
         # El Pixel comparte pantalla: manda el clip de prueba en bucle a 30 fps.
-        p = FakePhone(quiet=True, capabilities=("ring", "share", "files", "screen", "clipboard") if name == "Pixel 9"
+        p = FakePhone(quiet=True, capabilities=("ring", "share", "files", "screen", "clipboard", "sms", "contacts") if name == "Pixel 9"
                       else ("ring", "share", "files"))
         await p.pair(uri, name=name)
         await p.login("127.0.0.1")
@@ -109,6 +136,7 @@ async def main():
     await phones[0].send({"type": "notification", "key": "k1", "app": "org.telegram.messenger", "app_name": "Telegram",
                           "title": "Ana", "text": "¿Vienes luego?", "actions": [{"index": 0, "title": "Responder", "reply": True}]})
     asyncio.create_task(loop_clip(phones[0], clip))
+    phones[0].rpc_handler = sms_demo
     if os.environ.get("SB_FASE2"):
         asyncio.create_task(fase2(d, phones[0]))
     if os.environ.get("SB_FASE3"):

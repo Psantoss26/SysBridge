@@ -4,6 +4,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import model
 from .client import AgentClient, FileSender
+from .messages import MessagesView
 from .screen import ScreenView
 
 CSS = """
@@ -24,6 +25,31 @@ CSS = """
 }
 .sb-screen > picture {
     border-radius: 24px;
+}
+.sb-bubble {
+    border-radius: 18px;
+    padding: 8px 12px;
+}
+.sb-in {
+    background: alpha(currentColor, 0.08);
+}
+.sb-out {
+    background: @accent_bg_color;
+    color: @accent_fg_color;
+}
+.sb-pending {
+    opacity: 0.6;
+}
+.sb-time {
+    opacity: 0.7;
+}
+.sb-badge {
+    background: @accent_bg_color;
+    color: @accent_fg_color;
+    border-radius: 999px;
+    padding: 0 7px;
+    font-weight: bold;
+    font-size: smaller;
 }
 .sb-drop {
     border-radius: 24px;
@@ -98,6 +124,8 @@ class PanelWindow(Adw.ApplicationWindow):
         self._views.add_titled_with_icon(self._phone_page(), "movil", "Móvil", "phone-symbolic")
         self._screen_view = ScreenView(self.toast)
         self._views.add_titled_with_icon(self._screen_view, "pantalla", "Pantalla", "video-display-symbolic")
+        self._messages = MessagesView(self._client_proxy(), self.toast)
+        self._views.add_titled_with_icon(self._messages, "mensajes", "Mensajes", "mail-unread-symbolic")
         self._views.connect("notify::visible-child-name", self._on_view)
         # Las pestañas van en su propia barra: en un panel estrecho no caben en la cabecera.
         self._switcher = Adw.InlineViewSwitcher(stack=self._views, display_mode=Adw.InlineViewSwitcherDisplayMode.BOTH,
@@ -184,6 +212,8 @@ class PanelWindow(Adw.ApplicationWindow):
             self._render()
         elif t == "share_result" and not msg.get("ok"):
             self.toast(model.SHARE_ERRORS.get(msg.get("error"), "No se pudo enviar al móvil"))
+        elif t == "phone_event" and msg.get("event") == "sms_received" and msg.get("device_id") == self._device_id:
+            self._messages.on_sms(msg.get("data") or {})
         elif t == "ring_result" and not msg.get("ok"):
             self.toast("El móvil no está conectado")
 
@@ -204,6 +234,7 @@ class PanelWindow(Adw.ApplicationWindow):
 
         self._sync_picker()
         self._screen_view.set_device(dev if service else None)
+        self._messages.set_device(dev if service else None)
         self._switcher.set_visible(service and dev is not None)
         self._title.set_title(dev.get("name") or "Móvil" if service and dev and len(self._devices) == 1 else "SysBridge")
         if not service:
@@ -259,7 +290,21 @@ class PanelWindow(Adw.ApplicationWindow):
         self._views.set_visible_child_name("pantalla")
         self._screen_view.start()
 
+    def _client_proxy(self):
+        """El cliente se crea después de las páginas: se le pasa a Mensajes a través de la ventana."""
+        win = self
+
+        class Proxy:
+            def request(self, *a):
+                win._client.request(*a)
+        return Proxy()
+
+    def show_messages(self):
+        self._views.set_visible_child_name("mensajes")
+
     def _on_view(self, *_):
+        if self._views.get_visible_child_name() == "mensajes":
+            self._messages.shown()
         # Fuera de la pestaña no se gasta red ni batería del móvil.
         if self._views.get_visible_child_name() != "pantalla" and self._screen_view.running:
             self._screen_view.stop()

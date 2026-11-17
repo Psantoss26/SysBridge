@@ -3,6 +3,7 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
+import Clutter from 'gi://Clutter';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
@@ -46,6 +47,27 @@ export default class Test extends Extension {
         const sbEarly = Main.extensionManager.lookup('sysbridge@psantoss26')?.stateObj;
         if (sbEarly?._power)
             sbEarly._power.run = action => log(`SBTEST power ejecutaría ${action}`);
+        if (GLib.getenv('SB_MENSAJES')) {
+            await wait(6000);
+            Main.overview.hide();
+            Gio.Subprocess.new([`${GLib.getenv('SB_REPO')}/desktop/sysbridge-panel`, '--mensajes'], Gio.SubprocessFlags.NONE);
+            await wait(5000);
+            await shot('9-mensajes');
+            // Toca la primera conversación con un puntero virtual.
+            const win = global.display.list_all_windows().find(w => w.get_gtk_application_id() === 'io.github.psantoss26.SysBridge');
+            const r = win.get_frame_rect();
+            const seat = Clutter.get_default_backend().get_default_seat();
+            const ptr = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+            const t = () => GLib.get_monotonic_time();
+            ptr.notify_absolute_motion(t(), r.x + r.width / 2, r.y + 175);
+            await wait(200);
+            ptr.notify_button(t(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+            ptr.notify_button(t(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+            await wait(2500);
+            await shot('10-conversacion');
+            log('SBTEST done');
+            return;
+        }
         if (GLib.getenv('SB_FASE3')) {
             await wait(8000);
             St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, 'copiado en el PC');
