@@ -15,6 +15,10 @@ import {cancelTransfers, receiveFile, sendFile} from './lib/files.js';
 import {PhoneNotifications} from './lib/notifications.js';
 import {PairDialog} from './lib/pairDialog.js';
 import {PanelDock} from './lib/dock.js';
+import {VirtualInput} from './lib/input.js';
+import {MacroRunner} from './lib/macros.js';
+import {MediaWatcher} from './lib/media.js';
+import {PowerScheduler} from './lib/power.js';
 import {SysBridgeIndicator} from './lib/quickSettings.js';
 import {PANEL_APP_ID, URL_RE, showInFolder} from './lib/util.js';
 
@@ -48,12 +52,15 @@ export default class SysBridgeExtension extends Extension {
             onMessage: msg => this._onMessage(msg),
             onConnected: () => {
                 this.serviceUp = true;
+                this.client.send({type: 'macros', macros: this._macros?.publicList() ?? []});
                 this._sendSession();
                 this._queueActivity();
                 this._indicator?.update();
             },
             onDisconnected: () => {
                 this.serviceUp = false;
+                this._input?.release();
+                this._media?.setWatching(false);
                 this.status = null;
                 // Al volver a conectar, el servicio manda otra vez las que sigan activas.
                 this._notifications?.clear();
@@ -68,6 +75,10 @@ export default class SysBridgeExtension extends Extension {
         });
 
         this._dock = new PanelDock(this.settings);
+        this._input = new VirtualInput();
+        this._power = new PowerScheduler();
+        this._media = new MediaWatcher(msg => this.client?.send(msg));
+        this._macros = new MacroRunner(list => this.client?.send({type: 'macros', macros: list}));
         Main.wm.addKeybinding('toggle-panel', this.settings, Meta.KeyBindingFlags.NONE,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this.openPanel());
 
@@ -82,6 +93,11 @@ export default class SysBridgeExtension extends Extension {
         Main.wm.removeKeybinding('toggle-panel');
         this._dock.destroy();
         this._dock = null;
+        this._input.destroy();
+        this._power.destroy();
+        this._media.destroy();
+        this._macros.destroy();
+        this._input = this._power = this._media = this._macros = null;
         this.settings.disconnect(this._settingsId);
         Main.sessionMode.disconnect(this._sessionId);
         global.display.disconnect(this._focusId);
@@ -266,6 +282,12 @@ export default class SysBridgeExtension extends Extension {
         case 'command':
             this._command(msg);
             break;
+        case 'pc_input':
+            this._input?.handle(msg);
+            break;
+        case 'media_watch':
+            this._media?.setWatching(msg.on === true);
+            break;
         case 'share_result':
             if (!msg.ok)
                 Main.notify('SysBridge', SHARE_ERRORS[msg.error] ?? 'No se pudo enviar al móvil');
@@ -314,7 +336,8 @@ export default class SysBridgeExtension extends Extension {
             this.client?.send({type: 'command_result', id: msg.id, ok: false, error: 'expired'});
             return;
         }
-        const result = await runCommand(msg.action, msg.args ?? {}, msg.device);
+        const result = await runCommand(msg.action, msg.args ?? {}, msg.device,
+            {power: this._power, macros: this._macros, media: this._media});
         this.client?.send({type: 'command_result', id: msg.id, ...result});
     }
 

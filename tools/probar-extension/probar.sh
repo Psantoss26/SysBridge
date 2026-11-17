@@ -26,6 +26,10 @@ MOVILES=$!
 trap 'kill $MOVILES 2>/dev/null || true' EXIT
 for _ in $(seq 40); do grep -q listo "$D/moviles.log" 2>/dev/null && break; sleep 0.25; done
 
+# Una macro de prueba (deja un archivo al ejecutarse).
+mkdir -p "$D/config/sysbridge"
+printf '[{"id":"prueba","name":"Prueba","icon":"","argv":["touch","%s/macro-ok"],"confirm":false}]\n' "$D" \
+    > "$D/config/sysbridge/macros.json"
 export XDG_DATA_HOME="$D/data" XDG_CONFIG_HOME="$D/config" XDG_CACHE_HOME="$D/cache" XDG_STATE_HOME="$D/state"
 export XDG_DATA_DIRS="$D/sys:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" SB_CAPTURAS="$D/capturas" SB_REPO="$REPO"
 # Runtime propio: ahí deja GNOME el aviso de «extensiones desactivadas tras un cuelgue». En el

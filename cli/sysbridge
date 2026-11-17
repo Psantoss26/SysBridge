@@ -241,6 +241,10 @@ PERMISOS = {
     "find": "hacer sonar el PC",
     "notifications": "mostrar sus notificaciones",
     "files": "enviar y recibir archivos",
+    "pc_input": "ratón y teclado desde el móvil",
+    "power_off": "apagar, reiniciar, hibernar y cerrar sesión",
+    "processes": "cerrar procesos",
+    "macros": "lanzar macros",
 }
 
 

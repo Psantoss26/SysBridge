@@ -15,6 +15,10 @@ export const PERMISSIONS = [
     ['find', 'Hacer sonar el PC', 'Buscar el PC con un sonido'],
     ['notifications', 'Mostrar sus notificaciones', 'Las notificaciones del móvil aparecen en GNOME'],
     ['files', 'Enviar y recibir archivos', 'Archivos en los dos sentidos'],
+    ['pc_input', 'Ratón y teclado', 'Usar el móvil como touchpad y teclado de este PC'],
+    ['power_off', 'Apagar y reiniciar', 'Apagar, reiniciar, hibernar o cerrar sesión (con 10 s para cancelar)'],
+    ['processes', 'Cerrar procesos', 'Cerrar programas de la lista de procesos'],
+    ['macros', 'Macros', 'Lanzar las macros definidas en la pestaña Macros'],
 ];
 
 export function batteryText(phone) {

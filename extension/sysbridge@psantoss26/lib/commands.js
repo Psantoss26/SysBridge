@@ -6,7 +6,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const MPRIS_PREFIX = 'org.mpris.MediaPlayer2.';
-const MEDIA_METHODS = {play_pause: 'PlayPause', next: 'Next', previous: 'Previous'};
+const MEDIA_METHODS = {play_pause: 'PlayPause', play: 'Play', pause: 'Pause', stop: 'Stop', next: 'Next', previous: 'Previous'};
 
 class CommandError extends Error {}
 
@@ -70,16 +70,75 @@ async function isPlaying(name) {
     }
 }
 
-async function mediaPlayer() {
+async function mediaPlayer(preferred = null) {
     const players = await mediaPlayers();
     if (!players.length)
         throw new CommandError('no_player');
+    if (typeof preferred === 'string' && players.includes(MPRIS_PREFIX + preferred))
+        return MPRIS_PREFIX + preferred;
     // Prefiere el que está reproduciendo.
     for (const name of players) {
         if (await isPlaying(name))
             return name;
     }
     return players[0];
+}
+
+// Salta a `position` (µs): SetPosition si el reproductor da el id de la pista, y si no, Seek relativo.
+async function seek(name, position) {
+    const props = await dbusCall(Gio.DBus.session, name, '/org/mpris/MediaPlayer2', 'org.freedesktop.DBus.Properties',
+        'GetAll', new GLib.Variant('(s)', ['org.mpris.MediaPlayer2.Player']), new GLib.VariantType('(a{sv})'));
+    const p = props.recursiveUnpack()[0];
+    if (p.CanSeek === false)
+        throw new CommandError('bad_args');
+    const track = p.Metadata?.['mpris:trackid'];
+    if (track)
+        await dbusCall(Gio.DBus.session, name, '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player',
+            'SetPosition', new GLib.Variant('(ox)', [track, position]));
+    else
+        await dbusCall(Gio.DBus.session, name, '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player',
+            'Seek', new GLib.Variant('(x)', [position - Number(p.Position ?? 0)]));
+}
+
+function readText(path) {
+    try {
+        const [ok, bytes] = GLib.file_get_contents(path);
+        return ok ? new TextDecoder().decode(bytes) : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+// Unix time de inicio de un proceso, como lo calcula psutil: btime + campo 22 de /proc/<pid>/stat.
+function processStart(pid) {
+    const stat = readText(`/proc/${pid}/stat`);
+    const btime = readText('/proc/stat')?.match(/^btime (\d+)$/m)?.[1];
+    if (!stat || !btime)
+        return null;
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    return Number(btime) + Number(fields[19]) / 100; // CLK_TCK = 100 en Linux
+}
+
+// Cierra (SIGTERM) un proceso del usuario si sigue siendo el que vio el móvil.
+async function killProcess(args) {
+    const pid = Number(args.pid);
+    if (!Number.isInteger(pid) || pid <= 1 || typeof args.name !== 'string' || typeof args.started !== 'number')
+        throw new CommandError('bad_args');
+    const status = readText(`/proc/${pid}/status`);
+    if (!status)
+        throw new CommandError('not_same_process');
+    const uid = Number(status.match(/^Uid:\s+(\d+)/m)?.[1]);
+    const comm = (readText(`/proc/${pid}/comm`) ?? '').trim();
+    const started = processStart(pid);
+    // psutil corta el nombre a 15 caracteres (comm) salvo que lo complete con la línea de órdenes.
+    const sameName = comm && (args.name === comm || args.name.startsWith(comm));
+    if (!sameName || started === null || Math.abs(started - args.started) > 2)
+        throw new CommandError('not_same_process');
+    const me = Number(readText('/proc/self/status')?.match(/^Uid:\s+(\d+)/m)?.[1]);
+    const shellPid = Number(GLib.file_read_link('/proc/self'));
+    if (uid !== me || pid === shellPid)
+        throw new CommandError('not_allowed');
+    await run(['kill', '-s', 'TERM', String(pid)]);
 }
 
 // Pausa lo que esté sonando (al entrar una llamada en el móvil).
@@ -105,7 +164,8 @@ function findPc(device) {
 }
 
 // Devuelve {ok, error?, data?} para el daemon.
-export async function runCommand(action, args, device) {
+// `ctx`: {power: PowerScheduler, macros: MacroRunner, media: MediaWatcher}.
+export async function runCommand(action, args, device, ctx = {}) {
     const locked = Main.sessionMode.isLocked;
     try {
         switch (action) {
@@ -156,12 +216,50 @@ export async function runCommand(action, args, device) {
 
         case 'media': {
             const method = MEDIA_METHODS[args.key];
-            if (!method)
+            if (!method && args.key !== 'seek')
                 throw new CommandError('bad_args');
-            const name = await mediaPlayer();
-            await dbusCall(Gio.DBus.session, name, '/org/mpris/MediaPlayer2',
-                'org.mpris.MediaPlayer2.Player', method);
+            const name = await mediaPlayer(args.player);
+            if (ctx.media && typeof args.player === 'string')
+                ctx.media.preferred = args.player;
+            if (args.key === 'seek') {
+                const position = Math.round(Number(args.position));
+                if (!Number.isFinite(position) || position < 0)
+                    throw new CommandError('bad_args');
+                await seek(name, position);
+            } else {
+                await dbusCall(Gio.DBus.session, name, '/org/mpris/MediaPlayer2',
+                    'org.mpris.MediaPlayer2.Player', method);
+            }
+            ctx.media?.poke();
             return {ok: true, data: {player: name.slice(MPRIS_PREFIX.length)}};
+        }
+
+        case 'power': {
+            if (!ctx.power)
+                throw new CommandError('unknown_action');
+            let scheduled;
+            try {
+                scheduled = ctx.power.schedule(String(args.action), device);
+            } catch (e) {
+                throw new CommandError('bad_args');
+            }
+            if (!scheduled)
+                throw new CommandError('busy');
+            return {ok: true, data: {delay: 10}};
+        }
+
+        case 'process_kill':
+            await killProcess(args);
+            return {ok: true};
+
+        case 'macro_run': {
+            if (locked)
+                throw new CommandError('locked');
+            // run() devuelve null si fue bien: no vale `??` aquí.
+            const error = ctx.macros ? ctx.macros.run(String(args.id)) : 'unknown_macro';
+            if (error)
+                throw new CommandError(error);
+            return {ok: true};
         }
 
         case 'volume': {

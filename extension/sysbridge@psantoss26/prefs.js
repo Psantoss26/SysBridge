@@ -10,6 +10,7 @@ import Gtk from 'gi://Gtk';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {SysBridgeClient} from './lib/client.js';
+import {loadMacros, macrosFile, saveMacros} from './lib/macros.js';
 import {PERMISSIONS, deviceSummary} from './lib/util.js';
 
 // --- un móvil emparejado ---------------------------------------------------------
@@ -233,6 +234,16 @@ class ShortcutDialog extends Adw.Dialog {
     }
 });
 
+// id de macro a partir del nombre: minúsculas, sin acentos, único.
+function uniqueId(name, list) {
+    const base = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'macro';
+    let id = base;
+    for (let n = 2; list.some(m => m.id === id); n++)
+        id = `${base}-${n}`;
+    return id;
+}
+
 function accelLabel(accels) {
     if (!accels.length)
         return 'Desactivado';
@@ -248,11 +259,12 @@ export default class SysBridgePreferences extends ExtensionPreferences {
         this._settings = this.getSettings();
         this._groups = new Map();
         this.pairDialog = null;
-        window.set_default_size(640, 720);
+        window.set_default_size(760, 760);
         window.search_enabled = true;
 
         window.add(this._devicesPage());
         window.add(this._notificationsPage());
+        window.add(this._macrosPage());
         window.add(this._generalPage());
 
         this._client = new SysBridgeClient({
@@ -263,6 +275,7 @@ export default class SysBridgePreferences extends ExtensionPreferences {
         this._client.start();
         this._setServiceUp(false);
         window.connect('close-request', () => {
+            this._macroMonitor?.cancel();
             this.pairDialog?.close();
             this._client.stop();
             return false;
@@ -422,6 +435,99 @@ export default class SysBridgePreferences extends ExtensionPreferences {
             this._appsGroup.add(row);
             this._appRows.push(row);
         }
+    }
+
+    // --- página: macros ---
+
+    _macrosPage() {
+        const page = new Adw.PreferencesPage({title: 'Macros', icon_name: 'utilities-terminal-symbolic'});
+        this._macroGroup = new Adw.PreferencesGroup({
+            title: 'Macros',
+            description: 'Órdenes que el móvil puede lanzar con un botón (permiso «Macros»). Se ejecutan tal cual, sin ' +
+                'shell; el móvil solo ve el nombre. Se guardan en ~/.config/sysbridge/macros.json.',
+        });
+        const add = new Gtk.Button({icon_name: 'list-add-symbolic', valign: Gtk.Align.CENTER,
+            tooltip_text: 'Añadir macro', css_classes: ['flat']});
+        add.connect('clicked', () => this._editMacro(null));
+        this._macroGroup.set_header_suffix(add);
+        page.add(this._macroGroup);
+        this._macroRows = [];
+        this._fillMacros();
+        this._macroMonitor = macrosFile().monitor_file(Gio.FileMonitorFlags.NONE, null);
+        this._macroMonitor.connect('changed', () => this._fillMacros());
+        return page;
+    }
+
+    _fillMacros() {
+        for (const row of this._macroRows)
+            this._macroGroup.remove(row);
+        this._macroRows = [];
+        const list = loadMacros();
+        if (!list.length) {
+            const row = new Adw.ActionRow({title: 'Ninguna todavía', subtitle: 'Pulsa + para crear la primera'});
+            this._macroGroup.add(row);
+            this._macroRows.push(row);
+            return;
+        }
+        for (const m of list) {
+            const row = new Adw.ActionRow({
+                title: GLib.markup_escape_text(m.name, -1),
+                subtitle: GLib.markup_escape_text(m.argv.map(a => GLib.shell_quote(a)).join(' '), -1),
+                activatable: true,
+            });
+            if (m.confirm)
+                row.add_suffix(new Gtk.Label({label: 'Pide confirmar', css_classes: ['dim-label', 'caption']}));
+            const del = new Gtk.Button({icon_name: 'user-trash-symbolic', valign: Gtk.Align.CENTER,
+                tooltip_text: 'Borrar', css_classes: ['flat']});
+            del.connect('clicked', () => saveMacros(loadMacros().filter(x => x.id !== m.id)));
+            row.add_suffix(del);
+            row.connect('activated', () => this._editMacro(m));
+            this._macroGroup.add(row);
+            this._macroRows.push(row);
+        }
+    }
+
+    _editMacro(macro) {
+        const dialog = new Adw.AlertDialog({heading: macro ? 'Editar macro' : 'Nueva macro'});
+        const box = new Gtk.ListBox({css_classes: ['boxed-list'], selection_mode: Gtk.SelectionMode.NONE});
+        const name = new Adw.EntryRow({title: 'Nombre (lo que ve el móvil)', text: macro?.name ?? ''});
+        const cmd = new Adw.EntryRow({title: 'Orden (p. ej. code ~/proyecto)',
+            text: macro ? macro.argv.map(a => GLib.shell_quote(a)).join(' ') : ''});
+        const confirm = new Adw.SwitchRow({title: 'Pedir confirmación en el móvil', active: macro?.confirm ?? false});
+        box.append(name);
+        box.append(cmd);
+        box.append(confirm);
+        dialog.set_extra_child(box);
+        dialog.add_response('cancel', 'Cancelar');
+        dialog.add_response('save', 'Guardar');
+        dialog.set_response_appearance('save', Adw.ResponseAppearance.SUGGESTED);
+        dialog.connect('response', (_d, response) => {
+            if (response !== 'save')
+                return;
+            let argv;
+            try {
+                [, argv] = GLib.shell_parse_argv(cmd.text.trim());
+            } catch (e) {
+                this.toast('La orden no se entiende (¿comillas sin cerrar?)');
+                return;
+            }
+            // ~ no lo expande nadie (no hay shell): se hace aquí.
+            argv = argv.map(a => a === '~' || a.startsWith('~/') ? GLib.get_home_dir() + a.slice(1) : a);
+            if (!name.text.trim() || !argv.length) {
+                this.toast('Hacen falta un nombre y una orden');
+                return;
+            }
+            const list = loadMacros();
+            const id = macro?.id ?? uniqueId(name.text, list);
+            const item = {id, name: name.text.trim(), icon: macro?.icon ?? '', argv, confirm: confirm.active};
+            const i = list.findIndex(x => x.id === id);
+            if (i >= 0)
+                list[i] = item;
+            else
+                list.push(item);
+            saveMacros(list);
+        });
+        dialog.present(this._window);
     }
 
     // --- página: general ---

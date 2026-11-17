@@ -1,5 +1,7 @@
 """Daemon de desarrollo con dos móviles simulados, para tools/probar-extension/probar.sh."""
-import asyncio, os, sys
+import asyncio
+import json
+import os, os, sys
 from pathlib import Path
 repo = Path(sys.argv[1]); S = Path(sys.argv[2]); runtime = Path(sys.argv[3])
 sys.path[:0] = [str(repo / "daemon"), str(repo / "tools")]
@@ -31,6 +33,44 @@ async def loop_clip(phone, clip):
             pass
 
 
+async def fase2(d, phone):
+    """Comprobaciones de la fase 2 contra la extensión de verdad (resultados en este log)."""
+    import psutil
+    import subprocess
+    while d.extension() is None:
+        await asyncio.sleep(0.2)
+    await asyncio.sleep(8)  # que el Shell y la extensión estén del todo
+    print("FASE2 ratón", flush=True)
+    for _ in range(5):
+        await phone.send({"type": "pc_input", "kind": "move", "dx": 40, "dy": 30})
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(1)
+    print("FASE2 multimedia", flush=True)
+    await phone.send({"type": "subscribe", "topics": ["media"]})
+    try:
+        st = await phone.wait_event("media_state", timeout=5)
+        print("FASE2 media_state", json.dumps(st)[:200], flush=True)
+    except asyncio.TimeoutError:
+        print("FASE2 media_state NO LLEGÓ", flush=True)
+    print("FASE2 macros", flush=True)
+    for _ in range(25):
+        if d.macros.items:
+            break
+        await asyncio.sleep(0.2)
+    print("FASE2 lista", d.macros.items, flush=True)
+    print("FASE2 macro_run", await phone.command("macro_run", {"id": "prueba"}), flush=True)
+    print("FASE2 macro_run mala", await phone.command("macro_run", {"id": "nada"}), flush=True)
+    sleeper = subprocess.Popen(["sleep", "300"])
+    started = round(psutil.Process(sleeper.pid).create_time())
+    print("FASE2 kill otro", await phone.command("process_kill", {"pid": sleeper.pid, "name": "sleep", "started": started - 100}), flush=True)
+    print("FASE2 kill", await phone.command("process_kill", {"pid": sleeper.pid, "name": "sleep", "started": started}), flush=True)
+    await asyncio.sleep(0.5)
+    print("FASE2 sleep terminado", sleeper.poll(), flush=True)
+    print("FASE2 power", await phone.command("power", {"action": "reboot"}), flush=True)
+    print("FASE2 power otra", await phone.command("power", {"action": "poweroff"}), flush=True)
+    print("FASE2 fin", flush=True)
+
+
 async def main():
     d = Daemon(owner=os.environ["USER"], state_dir=S / "dstate", runtime_dir=runtime, port=52626, bind="127.0.0.1",
                pam_uids={os.getuid()})
@@ -50,6 +90,8 @@ async def main():
     await phones[0].send({"type": "notification", "key": "k1", "app": "org.telegram.messenger", "app_name": "Telegram",
                           "title": "Ana", "text": "¿Vienes luego?", "actions": [{"index": 0, "title": "Responder", "reply": True}]})
     asyncio.create_task(loop_clip(phones[0], clip))
+    if os.environ.get("SB_FASE2"):
+        asyncio.create_task(fase2(d, phones[0]))
     print("listo", flush=True)
     while True:
         await asyncio.sleep(15)

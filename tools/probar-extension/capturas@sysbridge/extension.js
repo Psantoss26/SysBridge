@@ -26,7 +26,29 @@ export default class Test extends Extension {
         this._run().catch(e => logError(e, 'SBTEST'));
     }
     disable() {}
+
+    async _fase2(sb) {
+        const [x0, y0] = global.get_pointer();
+        log(`SBTEST puntero inicial ${x0},${y0}`);
+        await wait(12000);
+        const [x1, y1] = global.get_pointer();
+        log(`SBTEST puntero tras el móvil ${x1},${y1}`);
+        await wait(3000);
+        await shot('8-apagar-aviso');
+        sb?._power.cancel();
+        await wait(1000);
+        log(`SBTEST power pendiente tras cancelar=${sb?._power.pending}`);
+        log('SBTEST done');
+    }
     async _run() {
+        // Nunca apagar de verdad: el Shell anidado usa el bus del sistema real.
+        const sbEarly = Main.extensionManager.lookup('sysbridge@psantoss26')?.stateObj;
+        if (sbEarly?._power)
+            sbEarly._power.run = action => log(`SBTEST power ejecutaría ${action}`);
+        if (GLib.getenv('SB_FASE2')) {
+            await this._fase2(sbEarly);
+            return;
+        }
         await wait(6000);
         Main.overview.hide();
         await wait(1500);
