@@ -399,7 +399,8 @@ class SysBridgeIntegrationTest {
             assertTrue(r.ok, "error: ${r.error}")
             assertContentEquals(data, out.toByteArray())
             assertTrue(withContext(Dispatchers.IO) { cli.waitFor(20, TimeUnit.SECONDS) }, "la CLI no acabó")
-            assertEquals(0, cli.exitValue())
+            assertEquals(0, cli.exitValue(), "la CLI falló:\n" + tmp.toFile().listFiles()!!.filter { it.name.startsWith("sysbridge-") }
+                .joinToString("\n") { it.readText() } + "\n" + cli.inputStream.bufferedReader().readText())
         }
         download("q.bin", Random(2).nextBytes(300_000))
         download("vacio.bin", ByteArray(0))

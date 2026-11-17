@@ -234,9 +234,28 @@ object FileTransfer {
                 throw SysBridgeException("write_failed", "No se pudo guardar el archivo: ${e.message}")
             }
             conn.send(fileResult(null))
+            awaitPeerClose(conn)
             return CommandResult(true, null, null)
         } finally {
             conn.close()
+        }
+    }
+
+    /**
+     * Tras mandar el resultado, deja que cierre el PC primero. Si el móvil cierra con datos del PC
+     * sin leer (p. ej. tickets de sesión de TLS 1.3), Linux corta con RST y el PC puede perder el
+     * `file_result` que aún no había leído: el archivo llegaba bien y el PC decía «no conectado».
+     */
+    private fun awaitPeerClose(conn: LineConnection) {
+        runCatching {
+            conn.setReadTimeout(2_000)
+            val sink = ByteArray(4096)
+            var budget = 64 * 1024
+            while (budget > 0) {
+                val n = conn.readBytes(sink, 0, sink.size)
+                if (n < 0) break
+                budget -= n
+            }
         }
     }
 
