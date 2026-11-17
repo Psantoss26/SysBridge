@@ -2,13 +2,17 @@
 
 PERMISSIONS = {
     "power": ("lock", "suspend"),
+    "power_off": ("power",),  # apagar, reiniciar, hibernar, cerrar sesión
     "media": ("media", "volume"),
     "share": ("notify", "open_url", "clipboard_set"),
     "find": ("find_pc",),
-    # No es una orden: si se retira, el PC no acepta ni envía archivos con ese móvil.
+    "processes": ("process_kill",),
+    "macros": ("macro_run",),
+    # No son órdenes: sin «files» el PC no acepta ni envía archivos con ese móvil; sin
+    # «notifications» deja de enseñar sus notificaciones; sin «pc_input» descarta su ratón y teclado.
     "files": (),
-    # No es una orden: si se retira, el PC deja de enseñar las notificaciones de ese móvil.
     "notifications": (),
+    "pc_input": (),
 }
 ACTION_PERMISSION = {a: p for p, actions in PERMISSIONS.items() for a in actions}
 COMMAND_ACTIONS = set(ACTION_PERMISSION)

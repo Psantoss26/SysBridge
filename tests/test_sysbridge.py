@@ -353,8 +353,9 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("files", phone.welcome["capabilities"])
         self.assertTrue(phone.welcome["permissions"]["files"])
         self.assertEqual(phone.welcome["permissions"],
-                         {"power": True, "media": True, "share": True, "find": True, "notifications": True,
-                          "files": True})
+                         {"power": True, "power_off": True, "media": True, "share": True, "find": True,
+                          "processes": True, "macros": True, "notifications": True, "files": True,
+                          "pc_input": True})
         agent = await Agent.open(self.runtime)
         await agent.send({"type": "status"})
         dev = (await agent.wait("status"))["devices"][0]

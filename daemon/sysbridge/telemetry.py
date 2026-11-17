@@ -10,7 +10,7 @@ from .metrics import MetricsCollector
 log = logging.getLogger("sysbridged")
 
 METRICS_INTERVAL = 2.0
-TOPICS = ("metrics",)
+TOPICS = ("metrics", "media")
 
 
 class Telemetry(Feature):
@@ -46,10 +46,12 @@ class Telemetry(Feature):
     async def phone_subscribe(self, sess, msg: dict) -> None:
         sess.subscriptions |= {x for x in msg.get("topics", []) if x in TOPICS}
         self._update_task()
+        await self.daemon.emit("on_subscriptions", sess)
 
     async def phone_unsubscribe(self, sess, msg: dict) -> None:
         sess.subscriptions -= set(msg.get("topics", []))
         self._update_task()
+        await self.daemon.emit("on_subscriptions", sess)
 
     async def agent_activity(self, agent, msg: dict) -> None:
         self.activity = {k: str(msg.get(k) or "")[:200] for k in ("app", "app_id", "title")}

@@ -73,7 +73,8 @@ Phone → PC
 | type | fields | notes |
 |---|---|---|
 | `ping` | `t` | reply `pong` with the same `t` |
-| `subscribe` / `unsubscribe` | `topics: ["metrics"]` | metrics every 2 s while subscribed |
+| `subscribe` / `unsubscribe` | `topics: ["metrics", "media"]` | metrics every 2 s while subscribed; `media_state` whenever what is playing changes |
+| `pc_input` | `kind`, … | the phone as mouse and keyboard; no reply; see *Mouse and keyboard* |
 | `phone_state` | `battery` (0-100), `charging`, `network`, `wifi` | shown in the top bar |
 | `command` | `id`, `action`, `args` | reply `command_result` `{id, ok, error?, data?}`; see dedup below |
 | `unlock_response` | `id`, `signature` or `denied: true` | see below |
@@ -85,9 +86,14 @@ Phone → PC
 | `file_offer` | `id`, `name`, `size`, `mime?` | the phone wants to send a file; reply `file_accept` or `file_reject`; see *File transfers* |
 
 Commands (run in the user session by the extension): `lock`, `suspend`, `notify {title, body}`,
-`open_url {url}` (http/https only), `clipboard_set {text}`, `media {key: play_pause|next|previous}`,
-`volume {delta: -100..100}` / `volume {mute: true|false}`, `find_pc` (plays a sound and shows a notice).
+`open_url {url}` (http/https only), `clipboard_set {text}`,
+`media {key: play_pause|play|pause|next|previous|seek, position?: µs, player?: id}`,
+`volume {delta: -100..100}` / `volume {mute: true|false}`, `find_pc` (plays a sound and shows a notice),
+`power {action: poweroff|reboot|hibernate|logout}` (the PC shows a 10 s notice with **Cancelar**;
+`data {delay: 10}`), `process_kill {pid, name, started}` (SIGTERM, only the user's own processes, and only
+if name and start time still match), `macro_run {id}`.
 Errors: `no_session` (nobody logged in / extension not running), `locked`, `bad_args`, `unknown_action`, `timeout`,
+`cancelled` (someone pressed Cancelar on the PC), `not_same_process`, `not_allowed`, `unknown_macro`, `no_player`,
 `forbidden` (this phone lacks the permission), `expired` (the order reached the desktop too late and
 was not run).
 
@@ -97,6 +103,10 @@ was not run).
 | permission | commands |
 |---|---|
 | `power` | `lock`, `suspend` |
+| `power_off` | `power` (power off, restart, hibernate, log out) |
+| `processes` | `process_kill` |
+| `macros` | `macro_run`; without it the phone gets an empty `macros` list |
+| `pc_input` | none: while withdrawn the PC drops that phone's `pc_input` and releases anything held |
 | `media` | `media`, `volume` |
 | `share` | `notify`, `open_url`, `clipboard_set` |
 | `find` | `find_pc` |
@@ -126,6 +136,8 @@ PC → phone
 | `unpaired` | | the PC forgot this phone |
 | `notification_action` | `key`, `action` (the `index`), `reply?` | run that action of the notification; `reply` (≤ 4000 chars) only for actions with `reply: true` |
 | `notification_dismiss` | `key` | the user closed it on the PC: cancel it on the phone |
+| `media_state` | `players: [{id, name}]`, `active: {player, title, artist, album, art?, length, position, playing, can_seek, can_next, can_prev} \| null` | to phones subscribed to `media` with the `media` permission; `art` is a JPEG in base64 (≤ 128 KiB of text); times in µs |
+| `macros` | `macros: [{id, name, icon, confirm}]` | after `welcome` and whenever the list changes; empty without the `macros` permission. The commands themselves never leave the PC |
 | `file_offer` | `id`, `name`, `size`, `mime`, `token` | the PC wants to send a file; see *File transfers* |
 | `file_accept` | `id`, `token` | the PC takes the file the phone offered; see *File transfers* |
 | `file_reject` | `id`, `error` | the PC will not take it (or gave up before the data connection); see *File transfers* |
@@ -135,6 +147,29 @@ settings, and skips its own, ongoing ones (except calls), group summaries, local
 progress notifications. The PC keeps the last 50 per phone, so an extension that restarts gets them
 back (silently). When the phone disconnects, is forgotten or loses the permission, the PC forgets
 its notifications.
+
+### Mouse and keyboard
+
+```
+→ {"type":"pc_input","kind":"move","dx":-2000..2000,"dy":…}              relative pixels
+→ {"type":"pc_input","kind":"button","button":"left|right|middle","state":"down|up|click"}
+→ {"type":"pc_input","kind":"scroll","dx":-50..50,"dy":-50..50}           smooth scroll units
+→ {"type":"pc_input","kind":"key","key":"…","mods":["ctrl","alt","shift","super"]}
+→ {"type":"pc_input","kind":"text","text":"…"}                            1–1000 characters
+```
+
+`key` is one of `Escape Tab Return BackSpace Delete Insert Home End Page_Up Page_Down Left Right Up Down
+space Print F1…F12`, or a single printable character (for shortcuts such as Ctrl+C). The PC drops these
+messages without the `pc_input` permission or while the session is locked. When the phone disconnects or
+loses the permission, the extension gets `{"type":"pc_input","kind":"release"}` and releases every key and
+button that phone left pressed.
+
+### Wake-on-LAN
+
+`welcome.server.wol` lists the PC's physical network interfaces: `[{"mac":"aa:bb:cc:dd:ee:ff","broadcast":"192.168.1.255"|null}]`.
+The app keeps them and, when it cannot reach the PC, can send the magic packet (UDP port 9) to each
+broadcast address and to 255.255.255.255. `procs.top_cpu`/`top_mem` entries in `metrics` carry `started`
+(Unix time), which `process_kill` sends back.
 
 ### Unlock
 
@@ -296,12 +331,15 @@ Agent → daemon: `status`, `pair_start` (reply `pairing {uri, qr_png (base64), 
 `set_permission {device_id, permission, allowed}` (reply `permission_result {ok}`),
 `rename_device {device_id, name}` (reply `rename_result {ok}`; 1–64 printable characters, the name
 the PC shows for that phone),
+`media_state {players, active}` (extension only; sent while the daemon asked for it with
+`media_watch {on: true}`), `macros {macros: [{id, name, icon, confirm}]}` (extension only),
 `notification_action {device_id, key, action, reply?}` / `notification_dismiss {device_id, key}`
 (reply `notification_result {ok, key, error?}`; errors `not_connected`, `unknown_notification`,
 `bad_args`), `file_reject {transfer_id, error}` (extension only: it cannot save an incoming file,
 e.g. `no_space`; the phone gets that error).
 
 Daemon → agent: `status`, `pairing`, `paired {device}`, `command {id, action, args, device, expires_at}`,
+`pc_input {kind, …}` and `media_watch {on}` (extensions only),
 `unlock {state: "pending"|"approved"|"denied"|"timeout", device?}`,
 `phone_alert {kind: "battery_charged"|"battery_low", battery, threshold, device_id, device}`,
 `notification {device_id, device, …same fields as from the phone}`, `notification_removed {device_id, key}`,

@@ -29,6 +29,20 @@ def local_addresses() -> list[str]:
     return lan + tail
 
 
+def wol_targets() -> list[dict]:
+    """Interfaces físicas con su MAC y la difusión de su red, para encender el PC desde el móvil."""
+    out = []
+    for nic, addrs in psutil.net_if_addrs().items():
+        if nic.startswith(_IGNORED_NICS) or nic.startswith("tailscale"):
+            continue
+        mac = next((a.address for a in addrs if a.family == psutil.AF_LINK), None)
+        if not mac or mac == "00:00:00:00:00:00" or len(mac) != 17:
+            continue
+        bcast = next((a.broadcast for a in addrs if a.family == socket.AF_INET and a.broadcast), None)
+        out.append({"mac": mac.lower(), "broadcast": bcast})
+    return out
+
+
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as f:
         return f.read()
@@ -82,6 +96,7 @@ class MetricsCollector:
             "mem_total": psutil.virtual_memory().total,
             "gpus": gpus,
             "boot_time": psutil.boot_time(),
+            "wol": wol_targets(),
         }
 
     # --- muestras -------------------------------------------------------------
@@ -190,7 +205,7 @@ class MetricsCollector:
     @staticmethod
     def _procs(threads: int) -> dict:
         rows = []
-        for p in psutil.process_iter(["name", "username", "memory_info"]):
+        for p in psutil.process_iter(["name", "username", "memory_info", "create_time"]):
             try:
                 cpu = p.cpu_percent(None)
             except psutil.Error:
@@ -202,6 +217,7 @@ class MetricsCollector:
                 "user": p.info["username"] or "",
                 "cpu": round(cpu / max(threads, 1), 1),
                 "mem": mem.rss if mem else 0,
+                "started": round(p.info["create_time"] or 0),  # para no matar un PID reutilizado
             })
         by_cpu = sorted(rows, key=lambda r: r["cpu"], reverse=True)[:10]
         by_mem = sorted(rows, key=lambda r: r["mem"], reverse=True)[:10]

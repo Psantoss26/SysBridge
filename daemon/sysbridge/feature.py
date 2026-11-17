@@ -33,6 +33,9 @@ class Feature:
     async def on_forget(self, device_id: str) -> None:
         """El móvil se va a olvidar: soltar todo lo que se guarda de él."""
 
+    async def on_subscriptions(self, sess) -> None:
+        """El móvil cambió sus suscripciones (`subscribe`/`unsubscribe`)."""
+
     async def on_agent_hello(self, agent) -> None:
         """Un agente ha dicho quién es (`agent.role`)."""
 

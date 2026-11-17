@@ -28,6 +28,9 @@ from .protocol import MAX_LINE
 from .share import Share
 from .store import Store
 from .streams import Streams
+from .macros import Macros
+from .media import Media
+from .pc_input import PcInput
 from .telemetry import Telemetry
 from .unlock import Unlock
 
@@ -68,9 +71,12 @@ class Daemon:
         self.unlock = Unlock(self)
         self.files = Transfers(self)
         self.streams = Streams(self)
+        self.pc_input = PcInput(self)
+        self.media = Media(self)
+        self.macros = Macros(self)
         self.features: list[Feature] = [self.pairing, self.telemetry, self.commands, self.share,
                                         self.notifications, self.phone_status, self.unlock, self.files,
-                                        self.streams]
+                                        self.streams, self.pc_input, self.media, self.macros]
 
         # Lo que no es de ninguna función en concreto.
         self.phone_handlers = {"ping": self._phone_ping, "unpair": self._phone_unpair}
