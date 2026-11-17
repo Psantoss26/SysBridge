@@ -27,6 +27,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.automirrored.rounded.ScreenShare
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.content.Intent
+import android.provider.Settings
+import com.psantoss26.sysbridge.mirror.ControlService
+import com.psantoss26.sysbridge.mirror.Mirror
+import com.psantoss26.sysbridge.mirror.MirrorService
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -149,6 +159,7 @@ fun SettingsScreen(state: LinkState) {
                     }
                 }
             }
+            item { ScreenSettings() }
             item { RingSettings() }
             item {
                 SectionCard(stringResource(R.string.about)) {
@@ -180,6 +191,76 @@ private fun InfoRow(label: String, value: String) {
     Row(Modifier.padding(vertical = 3.dp)) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(96.dp))
         Text(value)
+    }
+}
+
+/** Pantalla en el PC: los dos interruptores (apagados de serie) y el servicio de accesibilidad. */
+@Composable
+private fun ScreenSettings() {
+    val ctx = LocalContext.current
+    var share by remember { mutableStateOf(Link.prefs.screenShare) }
+    var control by remember { mutableStateOf(Link.prefs.screenControl) }
+    var service by remember { mutableStateOf(ControlService.enabled(ctx)) }
+    val live by Mirror.live.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) {
+        service = ControlService.enabled(ctx)
+        onPauseOrDispose { }
+    }
+    SectionCard(stringResource(R.string.screen_section)) {
+        Text(stringResource(R.string.screen_section_text), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (live) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Rounded.ScreenShare, null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Text(stringResource(R.string.sharing_now), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                TextButton(onClick = { MirrorService.stop(ctx) }) { Text(stringResource(R.string.mirror_stop)) }
+            }
+        }
+        SwitchRow(stringResource(R.string.screen_share), stringResource(R.string.screen_share_why), share) {
+            share = it
+            Link.prefs.screenShare = it
+            if (!it) MirrorService.stop(ctx)
+        }
+        SwitchRow(stringResource(R.string.screen_control), stringResource(R.string.screen_control_why), control, enabled = share) {
+            control = it
+            Link.prefs.screenControl = it
+            MirrorService.current?.sendMeta()
+        }
+        if (share && control) Row(
+            Modifier.fillMaxWidth().clickableRow {
+                runCatching { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            }.padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (service) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline, null,
+                tint = if (service) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.control_service), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(if (service) R.string.control_service_on else R.string.control_service_off),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, text: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(16.dp))
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

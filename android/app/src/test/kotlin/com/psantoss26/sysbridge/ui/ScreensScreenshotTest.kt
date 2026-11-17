@@ -74,6 +74,15 @@ class ScreensScreenshotTest {
 
     @Test fun pair() = shoot("pair") { PairScreen(null) {} }
 
+    /** Ajustes enteros (pantalla alta), con «Pantalla en el PC» encendido. */
+    @Test
+    @Config(qualifiers = "es-w411dp-h2000dp-xxhdpi")
+    fun settingsScreenSharing() {
+        Link.prefs.screenShare = true
+        Link.prefs.screenControl = true
+        shoot("settings-pantalla") { SettingsScreen(connected) }
+    }
+
     /** El idioma por defecto de la app es el español; el inglés va en values-en. */
     @Test
     @Config(qualifiers = "es-w411dp-h891dp-xxhdpi")

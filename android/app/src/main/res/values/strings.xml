@@ -183,4 +183,30 @@
     <string name="err_cancelled">Se canceló la transferencia</string>
     <string name="err_io">Se cortó la transferencia</string>
     <string name="err_other">No se pudo (%1$s)</string>
+
+    <!-- Pantalla en el PC -->
+    <string name="mirror_ask_title">%1$s quiere ver tu pantalla</string>
+    <string name="mirror_ask_text">Toca para elegir si la compartes. Android te preguntará otra vez.</string>
+    <string name="mirror_share">Compartir</string>
+    <string name="mirror_deny">Rechazar</string>
+    <string name="mirror_live_title">%1$s está viendo tu pantalla</string>
+    <string name="mirror_live_text">Pulsa Detener para dejar de compartirla.</string>
+    <string name="mirror_stop">Detener</string>
+    <string name="ch_mirror">Pantalla en el PC</string>
+    <string name="ch_mirror_desc">Cuando el PC pide ver la pantalla del móvil</string>
+    <string name="ch_mirror_live">Compartiendo la pantalla</string>
+    <string name="ch_mirror_live_desc">Aviso fijo mientras el PC ve la pantalla, con Detener</string>
+    <string name="control_service_label">SysBridge: control desde el PC</string>
+    <string name="control_service_summary">Manejar el móvil con el ratón y el teclado del PC</string>
+    <string name="control_service_description">Deja que el PC emparejado toque, deslice, pulse Atrás/Inicio/Recientes y escriba en este móvil, solo mientras le compartes la pantalla y con «Permitir controlarlo» activado en SysBridge. No lee ni guarda lo que hay en pantalla.</string>
+    <string name="screen_section">Pantalla en el PC</string>
+    <string name="screen_section_text">El PC lo pide y aquí decides. Android pregunta cada vez que se empieza a compartir.</string>
+    <string name="screen_share">Permitir ver la pantalla desde el PC</string>
+    <string name="screen_share_why">El PC podrá pedirla; saldrá un aviso para aceptar</string>
+    <string name="screen_control">Permitir controlarlo</string>
+    <string name="screen_control_why">Ratón y teclado del PC sobre el móvil mientras se comparte</string>
+    <string name="control_service">Servicio de control</string>
+    <string name="control_service_on">Activado en Accesibilidad</string>
+    <string name="control_service_off">Toca para activarlo en Accesibilidad → SysBridge</string>
+    <string name="sharing_now">Compartiendo la pantalla ahora</string>
 </resources>

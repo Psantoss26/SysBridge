@@ -44,6 +44,16 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("notif_hint_dismissed", false)
         set(v) = sp.edit().putBoolean("notif_hint_dismissed", v).apply()
 
+    /** «Permitir ver la pantalla desde el PC» (apagado de serie: lo enciende la persona en Ajustes). */
+    var screenShare: Boolean
+        get() = sp.getBoolean("screen_share", false)
+        set(v) = sp.edit().putBoolean("screen_share", v).apply()
+
+    /** «Permitir controlarlo» con el ratón y el teclado del PC (además hace falta el servicio de accesibilidad). */
+    var screenControl: Boolean
+        get() = sp.getBoolean("screen_control", false)
+        set(v) = sp.edit().putBoolean("screen_control", v).apply()
+
     /** Olvida el PC; el id del móvil se queda. */
     fun forget() = sp.edit().remove("server").remove("last_host").remove("unlock_key").apply()
 

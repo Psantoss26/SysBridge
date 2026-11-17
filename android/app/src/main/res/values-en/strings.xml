@@ -174,4 +174,29 @@
     <string name="err_cancelled">The transfer was cancelled</string>
     <string name="err_io">The transfer was cut</string>
     <string name="err_other">Could not do it (%1$s)</string>
+
+    <string name="mirror_ask_title">%1$s wants to see your screen</string>
+    <string name="mirror_ask_text">Tap to choose whether to share it. Android will ask again.</string>
+    <string name="mirror_share">Share</string>
+    <string name="mirror_deny">Decline</string>
+    <string name="mirror_live_title">%1$s is viewing your screen</string>
+    <string name="mirror_live_text">Tap Stop to stop sharing it.</string>
+    <string name="mirror_stop">Stop</string>
+    <string name="ch_mirror">Screen on the PC</string>
+    <string name="ch_mirror_desc">When the PC asks to see the phone\'s screen</string>
+    <string name="ch_mirror_live">Sharing the screen</string>
+    <string name="ch_mirror_live_desc">Ongoing notice while the PC views the screen, with Stop</string>
+    <string name="control_service_label">SysBridge: control from the PC</string>
+    <string name="control_service_summary">Use the phone with the PC\'s mouse and keyboard</string>
+    <string name="control_service_description">Lets the paired PC tap, swipe, press Back/Home/Recents and type on this phone, only while you share the screen with it and with \"Allow control\" on in SysBridge. It does not read or store what is on screen.</string>
+    <string name="screen_section">Screen on the PC</string>
+    <string name="screen_section_text">The PC asks and you decide here. Android asks every time sharing starts.</string>
+    <string name="screen_share">Allow the PC to view the screen</string>
+    <string name="screen_share_why">The PC can ask for it; a notice lets you accept</string>
+    <string name="screen_control">Allow control</string>
+    <string name="screen_control_why">The PC\'s mouse and keyboard on the phone while sharing</string>
+    <string name="control_service">Control service</string>
+    <string name="control_service_on">On in Accessibility</string>
+    <string name="control_service_off">Tap to turn it on in Accessibility → SysBridge</string>
+    <string name="sharing_now">Sharing the screen now</string>
 </resources>

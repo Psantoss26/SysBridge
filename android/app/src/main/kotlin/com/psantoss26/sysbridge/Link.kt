@@ -64,7 +64,7 @@ sealed interface LinkState {
 object Link {
     private const val TAG = "SysBridge"
     /** Lo que la app sabe hacer cuando el PC se lo pide; va en el hello. */
-    private val CAPABILITIES = listOf("ring", "share", "notifications", "files")
+    private val CAPABILITIES = listOf("ring", "share", "notifications", "files", "screen")
     private lateinit var ctx: Context
     lateinit var prefs: Prefs
         private set
@@ -194,6 +194,8 @@ object Link {
             }
             "unpaired" -> forgetLocal()
             "unlock_request" -> Unlock.onRequest(ctx, msg)
+            "stream_request" -> com.psantoss26.sysbridge.mirror.Mirror.onRequest(ctx, msg)
+            "stream_stop" -> com.psantoss26.sysbridge.mirror.Mirror.onStop(ctx, msg.str("id"))
             "unlock_cancel" -> Unlock.onCancel(ctx, msg.str("id"))
             "notification_action" -> {
                 val key = msg.str("key") ?: return

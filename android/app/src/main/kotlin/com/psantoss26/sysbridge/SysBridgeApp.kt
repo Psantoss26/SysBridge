@@ -26,6 +26,13 @@ class SysBridgeApp : Application() {
                 description = "Progreso de los archivos que van y vienen del PC, y archivos enviados"
                 setShowBadge(false)
             },
+            NotificationChannel(CH_MIRROR, getString(R.string.ch_mirror), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = getString(R.string.ch_mirror_desc)
+            },
+            NotificationChannel(CH_MIRROR_LIVE, getString(R.string.ch_mirror_live), NotificationManager.IMPORTANCE_LOW).apply {
+                description = getString(R.string.ch_mirror_live_desc)
+                setShowBadge(false)
+            },
             NotificationChannel(CH_UNLOCK, "Desbloquear el PC", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Cuando el PC pide tu huella para iniciar sesión"
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
@@ -43,5 +50,7 @@ class SysBridgeApp : Application() {
         const val CH_SHARE = "share"
         const val CH_UNLOCK = "unlock"
         const val CH_FILES = "files"
+        const val CH_MIRROR = "mirror"
+        const val CH_MIRROR_LIVE = "mirror_live"
     }
 }
