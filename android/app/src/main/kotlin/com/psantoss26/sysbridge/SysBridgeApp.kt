@@ -19,7 +19,11 @@ class SysBridgeApp : Application() {
                 enableVibration(false)
             },
             NotificationChannel(CH_SHARE, "Recibido del PC", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Enlaces y textos que envías desde el PC"
+                description = "Enlaces, textos y archivos que envías desde el PC"
+            },
+            NotificationChannel(CH_FILES, "Archivos", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Progreso de los archivos que van y vienen del PC, y archivos enviados"
+                setShowBadge(false)
             },
             NotificationChannel(CH_UNLOCK, "Desbloquear el PC", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Cuando el PC pide tu huella para iniciar sesión"
@@ -33,5 +37,6 @@ class SysBridgeApp : Application() {
         const val CH_RING = "ring"
         const val CH_SHARE = "share"
         const val CH_UNLOCK = "unlock"
+        const val CH_FILES = "files"
     }
 }

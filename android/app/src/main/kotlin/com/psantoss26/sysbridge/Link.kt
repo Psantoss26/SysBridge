@@ -12,6 +12,7 @@ import com.psantoss26.sysbridge.core.SysBridge
 import com.psantoss26.sysbridge.core.SysBridgeException
 import com.psantoss26.sysbridge.core.obj
 import com.psantoss26.sysbridge.core.PairInfo
+import com.psantoss26.sysbridge.core.ServerConfig
 import com.psantoss26.sysbridge.core.Session
 import com.psantoss26.sysbridge.core.permissionFor
 import com.psantoss26.sysbridge.core.int
@@ -63,7 +64,7 @@ sealed interface LinkState {
 object Link {
     private const val TAG = "SysBridge"
     /** Lo que la app sabe hacer cuando el PC se lo pide; va en el hello. */
-    private val CAPABILITIES = listOf("ring", "share", "notifications")
+    private val CAPABILITIES = listOf("ring", "share", "notifications", "files")
     private lateinit var ctx: Context
     lateinit var prefs: Prefs
         private set
@@ -91,6 +92,9 @@ object Link {
     }
 
     val paired get() = prefs.server != null
+
+    /** El PC emparejado, o `null`. */
+    val server: ServerConfig? get() = prefs.server
 
     /** Arranca el servicio que mantiene la conexión; si Android no deja, conecta sin él. */
     fun ensureRunning() {
@@ -183,6 +187,9 @@ object Link {
             "metrics" -> _metrics.value = msg
             "ring" -> withContext(Dispatchers.Main) { Ringer.start(ctx, prefs.server?.name ?: "El PC") }
             "share" -> withContext(Dispatchers.IO) { Received.handle(ctx, msg, prefs.server?.name ?: "el PC") }
+            // La descarga es larga: va aparte para que la sesión siga atendiendo pings y mensajes.
+            "file_offer" -> scope.launch { Transfers.receive(ctx, msg) }
+            "file_reject" -> Transfers.onReject(msg.str("id"), msg.str("error"))
             "permissions" -> _state.update { st ->
                 if (st is LinkState.Connected) st.copy(permissions = Session.parsePermissions(msg.obj("permissions"))) else st
             }
@@ -254,6 +261,9 @@ object Link {
         }
         return last
     }
+
+    /** La sesión abierta; si no hay, la intenta durante unos segundos como [command]. */
+    suspend fun currentSession(): Session? = awaitSession(null)
 
     /** La sesión abierta, o la siguiente si no hay o es [stale] (la que se acaba de cortar). */
     private suspend fun awaitSession(stale: Session?): Session? {

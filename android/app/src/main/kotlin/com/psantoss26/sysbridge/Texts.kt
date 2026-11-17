@@ -13,5 +13,10 @@ fun errorText(code: String?): String = when (code) {
     "bad_args" -> "Datos no válidos"
     "forbidden" -> "El PC no permite eso a este móvil"
     "expired" -> "La orden llegó tarde al PC y no se hizo"
+    "busy" -> "El PC está con otra transferencia"
+    "no_space" -> "No hay espacio en el PC"
+    "bad_hash", "incomplete" -> "El archivo llegó dañado; vuelve a enviarlo"
+    "cancelled", "closed" -> "Se canceló la transferencia"
+    "io" -> "Se cortó la transferencia"
     else -> "No se pudo ($code)"
 }
