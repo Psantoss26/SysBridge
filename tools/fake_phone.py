@@ -57,6 +57,7 @@ class FakePhone:
         self.quiet = quiet
         self.reader = self.writer = None
         self.welcome = None
+        self.use_channels = False  # abrir las conexiones de datos con channel_open (si el PC lo admite)
         self.metrics: list[dict] = []
         self.events: asyncio.Queue = asyncio.Queue()
         self._results: dict[str, asyncio.Future] = {}
@@ -122,7 +123,11 @@ class FakePhone:
     async def open_data(self, id_: str, token: str):
         """Abre una conexión de datos para la transferencia `id_` (al mismo PC que la sesión)."""
         reader, writer, _ = await self._open([self.host], 64 * 1024)
-        writer.write((json.dumps({"type": "file_data", "id": id_, "token": token}) + "\n").encode())
+        if self.use_channels and "channels" in (self.welcome or {}).get("capabilities", []):
+            first = {"type": "channel_open", "kind": "file", "id": id_, "token": token}
+        else:
+            first = {"type": "file_data", "id": id_, "token": token}
+        writer.write((json.dumps(first) + "\n").encode())
         await writer.drain()
         return reader, writer
 

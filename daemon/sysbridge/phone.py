@@ -99,9 +99,16 @@ class PhoneLink:
                 await self._established(sess)
             elif t == "ping":
                 await sess.conn.send({"type": "pong", "t": msg.get("t")})
-            elif t == "file_data" and challenge is None:
-                # Conexión de datos de una transferencia: vive lo que ella y no es una sesión.
-                await d.files.data_connection(reader, sess.conn.writer, msg, sess.address)
+            elif t in ("channel_open", "file_data") and challenge is None:
+                # Conexión de datos (archivo, y más adelante vídeo): vive lo que ella y no es una
+                # sesión. `file_data` es el nombre antiguo de `channel_open {kind: "file"}`.
+                kind = "file" if t == "file_data" else msg.get("kind")
+                handler = d.channel_handlers.get(kind) if isinstance(kind, str) else None
+                if handler is None:
+                    await sess.conn.send({"type": "error", "code": "unknown_channel",
+                                          "message": f"Canal desconocido: {kind}"})
+                    return
+                await handler(reader, sess.conn.writer, msg, sess.address)
                 return
             else:
                 await sess.conn.send({"type": "error", "code": "not_authenticated",

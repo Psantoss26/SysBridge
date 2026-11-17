@@ -51,7 +51,7 @@ After `pair_ok` the phone continues on the same connection with `hello`.
 → {"type":"auth","signature":"<base64 DER ECDSA-SHA256>"}
      signed bytes: "sysbridge-auth-v1\n<server_id>\n<device_id>\n<nonce>"
 ← {"type":"welcome","server":{…static info…},"unlock_enabled":true|false,
-    "capabilities":["metrics","commands","unlock","ring","share","permissions","dedup","notifications","files"],
+    "capabilities":["permissions","channels","metrics","commands","dedup","ring","share","notifications","unlock","files"],
     "permissions":{"power":true,"media":true,"share":true,"find":true,"files":true,"notifications":true}}
    or {"type":"error","code":"unknown_device|bad_signature"} and close
 ```
@@ -144,6 +144,24 @@ its notifications.
 → {"type":"unlock_response","id":"…","denied":true}
 ```
 
+### Data channels
+
+Bulk data never goes through the session. The phone opens a second TLS connection to the same port
+and sends, as its first line,
+
+```
+→ {"type":"channel_open","kind":"file","id":"…","token":"…"}
+```
+
+`kind` says what the connection carries (today only `file`; video streams will use the same door).
+The `id` and the single-use `token` were agreed on the session, and each kind checks its own. A kind
+the PC does not know gets `{"type":"error","code":"unknown_channel"}` and the connection is closed.
+A data connection is never a session: it cannot send `hello`, and it ends with its transfer.
+
+`channels` in `welcome` says the PC understands `channel_open`. `{"type":"file_data","id","token"}` is
+the older name for `channel_open` with `kind: "file"`, and it keeps working, so apps that do not
+check `channels` can always use it.
+
 ### File transfers
 
 The bytes never go through the session: each transfer uses a second TLS connection to the same port,
@@ -160,10 +178,10 @@ the others wait their turn. Files of up to 64 GiB.
 `name` is already clean: no path, no control or format characters, no leading dots or spaces,
 at most 200 UTF-8 bytes (the extension is kept when the name is cut), `archivo` if nothing is left.
 `mime` comes from the extension (`application/octet-stream` when unknown). To accept, the phone opens
-the data connection within 60 s and sends, as its first and only line:
+the data connection within 60 s and sends, as its first and only line (see *Data channels*):
 
 ```
-→ {"type":"file_data","id":"…","token":"…"}
+→ {"type":"channel_open","kind":"file","id":"…","token":"…"}    (or the older {"type":"file_data","id":"…","token":"…"})
 ← <size raw bytes>
 ← {"type":"file_end","sha256":"<hex>"}
 → {"type":"file_result","ok":true}   or   {"type":"file_result","ok":false,"error":"bad_hash|no_space|…"}
@@ -191,7 +209,7 @@ extension gave (`no_space`…). With `file_accept`, the phone opens the data con
 with the same `id` it chose:
 
 ```
-→ {"type":"file_data","id":"…","token":"…"}
+→ {"type":"channel_open","kind":"file","id":"…","token":"…"}    (or file_data)
 → <size raw bytes>
 → {"type":"file_end","sha256":"<hex>"}
 ← {"type":"file_result","ok":true}   or   {"type":"file_result","ok":false,"error":"…"}

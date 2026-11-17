@@ -74,14 +74,19 @@ class Daemon:
         self.agent_handlers = {"hello": self._agent_hello, "status": self._agent_status,
                                "unpair": self._agent_unpair, "set_permission": self._agent_set_permission}
         # Lo que este PC sabe hacer (welcome) y lo que entiende de la app (hello).
-        self.capabilities: list[str] = ["permissions"]
+        self.capabilities: list[str] = ["permissions", "channels"]
         self.phone_capabilities: set[str] = set()
+        self.channel_handlers = {}
         for f in self.features:
             for table, own in ((self.phone_handlers, f.phone_handlers), (self.agent_handlers, f.agent_handlers)):
                 for t, method in own.items():
                     if t in table:
                         raise RuntimeError(f"dos funciones atienden el mensaje {t!r}")
                     table[t] = getattr(f, method)
+            for kind, method in f.channels.items():
+                if kind in self.channel_handlers:
+                    raise RuntimeError(f"dos funciones atienden el canal {kind!r}")
+                self.channel_handlers[kind] = getattr(f, method)
             self.capabilities += [c for c in f.capabilities if c not in self.capabilities]
             self.phone_capabilities.update(f.phone_capabilities)
 

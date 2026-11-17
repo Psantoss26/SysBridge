@@ -176,6 +176,7 @@ class Transfers(Feature):
     agent_handlers = {"file_reject": "agent_reject"}
     capabilities = ("files",)
     phone_capabilities = ("files",)
+    channels = {"file": "data_connection"}
     token_ttl = 60.0  # para abrir la conexión de datos
     incoming_timeout = 15.0
     idle_timeout = 30.0  # sin avanzar (el móvil no lee o no contesta)
@@ -461,7 +462,8 @@ class Transfers(Feature):
 
     async def data_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
                               msg: dict, address: str) -> None:
-        """Conexión TLS que empezó con `file_data {id, token}`: se engancha a su transferencia y
+        """Conexión TLS que empezó con `channel_open {kind: "file", id, token}` (o el antiguo
+        `file_data {id, token}`): se engancha a su transferencia y
         vive lo que ella."""
         token, tid = msg.get("token"), msg.get("id")
         t = self.tokens.get(token) if isinstance(token, str) else None

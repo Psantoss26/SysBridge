@@ -14,6 +14,9 @@ class Feature:
     # Lo que se anuncia en el welcome, y lo que se acepta del hello del móvil.
     capabilities: tuple[str, ...] = ()
     phone_capabilities: tuple[str, ...] = ()
+    # Canales de datos: `kind` de `channel_open` → método (reader, writer, msg, address). La conexión
+    # es una TLS aparte, sin sesión; el método la atiende entera y la valida con su propio token.
+    channels: dict[str, str] = {}
 
     def __init__(self, daemon):
         self.daemon = daemon

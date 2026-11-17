@@ -644,6 +644,22 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
             w.close()
         self.assertEqual(len(self.daemon.failures.fails["127.0.0.1"]), 2)
 
+    async def test_channel_open_file(self):
+        phone = await self.paired_phone()
+        self.assertIn("channels", phone.welcome["capabilities"])
+        phone.use_channels = True
+        self.assertTrue((await self.send_file(b"por el canal"))[-1]["ok"])
+        self.assertEqual((await phone.wait_event("_file_received"))["data"], b"por el canal")
+
+    async def test_channel_open_unknown_kind(self):
+        phone = await self.paired_phone()
+        r, w, _ = await phone._open([phone.host], 64 * 1024)
+        w.write((json.dumps({"type": "channel_open", "kind": "nada", "id": "x", "token": "y"}) + "\n").encode())
+        await w.drain()
+        self.assertEqual(json.loads(await asyncio.wait_for(r.readline(), 10))["code"], "unknown_channel")
+        self.assertEqual(await asyncio.wait_for(r.read(), 10), b"")
+        w.close()
+
     async def phone_events_until(self, phone, type_) -> list[str]:
         seen = []
         while not seen or seen[-1] != type_:
