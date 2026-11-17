@@ -14,6 +14,8 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 private const val NAME_MAX_BYTES = 200
@@ -81,8 +83,8 @@ object FileTransfer {
      * Manda [size] bytes de [input] al PC tras su `file_accept`. Devuelve lo que contesta el PC
      * (`file_result`, o `error` como `bad_token`), aunque llegue antes de acabar de mandar.
      * Lanza `SysBridgeException("incomplete")` si [input] se acaba antes de [size] (el PC lo descarta),
-     * `SysBridgeException("timeout")` si el PC no contesta, o la `IOException` de la red o de [input].
-     * [onProgress] recibe los bytes enviados tras cada bloque.
+     * `SysBridgeException("timeout")` si el PC no contesta o deja de recibir 30 s, o la `IOException`
+     * de la red o de [input]. [onProgress] recibe los bytes enviados tras cada bloque.
      */
     fun upload(
         server: ServerConfig,
@@ -92,19 +94,44 @@ object FileTransfer {
         size: Long,
         input: InputStream,
         onProgress: (Long) -> Unit,
+    ): CommandResult = upload(server, host, id, token, size, input, DATA_TIMEOUT_MS, onProgress)
+
+    /** [upload] con otro tiempo de espera, para probar el vigilante sin esperar 30 s. */
+    internal fun upload(
+        server: ServerConfig,
+        host: String,
+        id: String,
+        token: String,
+        size: Long,
+        input: InputStream,
+        timeoutMs: Int,
+        onProgress: (Long) -> Unit,
     ): CommandResult {
-        val conn = openData(server, host, id, token)
+        val conn = openData(server, host, id, token, timeoutMs)
         try {
+            val sent = AtomicLong()
+            // El vigilante cortó porque el PC dejó de recibir: la escritura fallida es por eso.
+            val stalled = AtomicBoolean()
             // Un hilo lee la respuesta mientras se manda: el PC puede contestar con un error a mitad.
+            // También vigila: mientras se manda el PC calla, pero si entre dos esperas del lector no
+            // ha salido ni un byte, el PC ya no recibe (suspendido sin cerrar el TCP) y la escritura
+            // se quedaría bloqueada hasta que el sistema diera la conexión por muerta (~15 min).
             val reply = CompletableFuture<JsonObject>()
             thread(isDaemon = true, name = "sysbridge-upload-$id") {
                 try {
+                    var seen = sent.get()
                     while (true) {
                         try {
                             reply.complete(conn.read())
                             break
                         } catch (_: SocketTimeoutException) {
-                            // Mientras se manda, el PC calla: se sigue esperando (el tope va abajo).
+                            val now = sent.get()
+                            if (now == seen) {
+                                stalled.set(true)
+                                conn.abort()
+                                throw SysBridgeException("timeout", "El PC dejó de recibir")
+                            }
+                            seen = now
                         }
                     }
                 } catch (e: Throwable) {
@@ -113,32 +140,32 @@ object FileTransfer {
             }
             val sha = MessageDigest.getInstance("SHA-256")
             val buf = ByteArray(CHUNK)
-            var sent = 0L
             try {
-                while (sent < size && !reply.isDone) {
-                    val want = minOf(CHUNK.toLong(), size - sent).toInt()
+                while (sent.get() < size && !reply.isDone) {
+                    val want = minOf(CHUNK.toLong(), size - sent.get()).toInt()
                     val n = input.readFully(buf, want)
                     if (n < want) throw SysBridgeException("incomplete", "El archivo se acabó antes de tiempo")
                     sha.update(buf, 0, n)
                     conn.writeBytes(buf, 0, n)
-                    sent += n
-                    onProgress(sent)
+                    onProgress(sent.addAndGet(n.toLong()))
                 }
                 if (!reply.isDone) conn.send(buildJsonObject {
                     put("type", "file_end"); put("sha256", sha.digest().toHex())
                 })
             } catch (e: IOException) {
                 if (e is SysBridgeException) throw e
+                if (stalled.get()) throw SysBridgeException("timeout", "El PC dejó de recibir")
                 // Si el PC cortó tras contestar (error, o bad_token), su respuesta dice por qué.
                 val why = try {
                     reply.get(REPLY_AFTER_ERROR_MS, TimeUnit.MILLISECONDS)
                 } catch (_: Exception) {
+                    if (stalled.get()) throw SysBridgeException("timeout", "El PC dejó de recibir")
                     throw e
                 }
                 return result(why)
             }
             return try {
-                result(reply.get(DATA_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS))
+                result(reply.get(timeoutMs.toLong(), TimeUnit.MILLISECONDS))
             } catch (_: TimeoutException) {
                 throw SysBridgeException("timeout", "El PC no contestó")
             } catch (e: ExecutionException) {
@@ -151,10 +178,12 @@ object FileTransfer {
 
     /**
      * Baja [size] bytes del PC a [output] tras su `file_offer`, comprueba la huella y contesta.
-     * Devuelve `ok` si todo cuadra. Lanza `SysBridgeException("bad_hash")` (tras contestar
-     * `file_result` con `bad_hash`) si la huella no cuadra; `SysBridgeException` con `bad_token`,
-     * `closed` (el PC cortó: descartar lo recibido) o `protocol`; o la `IOException` de la red o de
-     * [output]. [onProgress] recibe los bytes recibidos tras cada bloque.
+     * Devuelve `ok` si todo cuadra; antes de contestarlo hace `flush()` de [output], que debe dejar
+     * el archivo a salvo. Lanza `SysBridgeException("bad_hash")` (tras intentar contestar
+     * `file_result` con `bad_hash`) si la huella no cuadra; `SysBridgeException("write_failed")` si
+     * [output] falla (al acabar, tras contestarlo al PC); `SysBridgeException` con `bad_token`,
+     * `closed` (el PC cortó: descartar lo recibido) o `protocol`; o la `IOException` de la red.
+     * [onProgress] recibe los bytes recibidos tras cada bloque.
      */
     fun download(
         server: ServerConfig,
@@ -180,7 +209,12 @@ object FileTransfer {
                 }
                 if (head.size() < 1024) head.write(buf, 0, minOf(n, 1024 - head.size()))
                 sha.update(buf, 0, n)
-                output.write(buf, 0, n)
+                try {
+                    output.write(buf, 0, n)
+                } catch (e: IOException) {
+                    // El PC aún está mandando y no espera respuesta: basta con cortar.
+                    throw SysBridgeException("write_failed", "No se pudo guardar el archivo: ${e.message}")
+                }
                 got += n
                 onProgress(got)
             }
@@ -189,14 +223,15 @@ object FileTransfer {
                 throw SysBridgeException(end.str("code") ?: "error", end.str("message") ?: "El PC rechazó la transferencia")
             if (end.type != "file_end") throw SysBridgeException("protocol", "Esperaba el final del archivo")
             if (end.str("sha256")?.lowercase() != sha.digest().toHex()) {
-                conn.send(fileResult("bad_hash"))
+                // Si el PC ya cortó, el código sigue siendo el de la huella, no el del envío.
+                runCatching { conn.send(fileResult("bad_hash")) }
                 throw SysBridgeException("bad_hash", "El archivo llegó dañado")
             }
             try {
                 output.flush()
             } catch (e: IOException) {
                 runCatching { conn.send(fileResult("write_failed")) }
-                throw e
+                throw SysBridgeException("write_failed", "No se pudo guardar el archivo: ${e.message}")
             }
             conn.send(fileResult(null))
             return CommandResult(true, null, null)
@@ -205,10 +240,16 @@ object FileTransfer {
         }
     }
 
-    private fun openData(server: ServerConfig, host: String, id: String, token: String): LineConnection {
+    private fun openData(
+        server: ServerConfig,
+        host: String,
+        id: String,
+        token: String,
+        timeoutMs: Int = DATA_TIMEOUT_MS,
+    ): LineConnection {
         val conn = LineConnection.open(host, server.port, server.fingerprint)
         try {
-            conn.setReadTimeout(DATA_TIMEOUT_MS)
+            conn.setReadTimeout(timeoutMs)
             conn.send(buildJsonObject { put("type", "file_data"); put("id", id); put("token", token) })
             return conn
         } catch (e: Throwable) {

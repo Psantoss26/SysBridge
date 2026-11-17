@@ -16,6 +16,8 @@ fun errorText(code: String?): String = when (code) {
     "busy" -> "El PC está con otra transferencia"
     "no_space" -> "No hay espacio en el PC"
     "bad_hash", "incomplete" -> "El archivo llegó dañado; vuelve a enviarlo"
+    "write_failed" -> "No se pudo guardar el archivo"
+    "bad_token" -> "El PC rechazó la transferencia; vuelve a enviarla"
     "cancelled", "closed" -> "Se canceló la transferencia"
     "io" -> "Se cortó la transferencia"
     else -> "No se pudo ($code)"

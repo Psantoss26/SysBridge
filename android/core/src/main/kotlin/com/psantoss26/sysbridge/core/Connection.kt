@@ -40,7 +40,12 @@ fun sha256Hex(data: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
 
 /** Una conexión TLS con el PC: un objeto JSON por línea. Las lecturas son bloqueantes. */
-class LineConnection private constructor(private val socket: SSLSocket, val host: String) {
+class LineConnection private constructor(
+    private val socket: SSLSocket,
+    /** El TCP de debajo: cerrarlo despierta al momento una escritura bloqueada (ver [abort]). */
+    private val raw: Socket,
+    val host: String,
+) {
     private val input = BufferedInputStream(socket.inputStream, 64 * 1024)
     private val output: OutputStream = socket.outputStream
     private val writeLock = Any()
@@ -105,6 +110,20 @@ class LineConnection private constructor(private val socket: SSLSocket, val host
         }
     }
 
+    /**
+     * Corta la conexión aunque otro hilo esté bloqueado escribiendo. [close] sobre TLS intenta mandar
+     * el aviso de cierre y espera a que acabe esa escritura, que con el PC dormido no acaba nunca;
+     * cerrar antes el TCP la despierta con un error.
+     */
+    fun abort() {
+        closed = true
+        try {
+            raw.close()
+        } catch (_: IOException) {
+        }
+        close()
+    }
+
     companion object {
         fun open(host: String, port: Int, fingerprint: String, timeoutMs: Int = 4000): LineConnection {
             val ctx = SSLContext.getInstance("TLS")
@@ -117,7 +136,7 @@ class LineConnection private constructor(private val socket: SSLSocket, val host
                 val ssl = ctx.socketFactory.createSocket(raw, host, port, true) as SSLSocket
                 ssl.soTimeout = timeoutMs
                 ssl.startHandshake()
-                return LineConnection(ssl, host)
+                return LineConnection(ssl, raw, host)
             } catch (e: Exception) {
                 try {
                     raw.close()

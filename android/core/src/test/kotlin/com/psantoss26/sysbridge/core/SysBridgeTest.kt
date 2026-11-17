@@ -3,6 +3,7 @@ package com.psantoss26.sysbridge.core
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import java.io.ByteArrayOutputStream
 import java.net.ServerSocket
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
@@ -313,7 +315,7 @@ class SysBridgeIntegrationTest {
             val fo = withTimeout(10_000) { inbox.receiveType("file_offer") }
             assertEquals(name, fo.str("name"))
             assertEquals(data.size.toLong(), fo.long("size"))
-            val out = java.io.ByteArrayOutputStream()
+            val out = ByteArrayOutputStream()
             val r = withContext(Dispatchers.IO) {
                 FileTransfer.download(session.server, session.host, fo.str("id")!!, fo.str("token")!!, data.size.toLong(), out) {}
             }
@@ -358,7 +360,7 @@ class SysBridgeIntegrationTest {
         for (size in listOf(300_000L, 0L)) {
             val e = assertFailsWith<SysBridgeException> {
                 withContext(Dispatchers.IO) {
-                    FileTransfer.download(session.server, session.host, "0123456789abcdef", bad, size, java.io.ByteArrayOutputStream()) {}
+                    FileTransfer.download(session.server, session.host, "0123456789abcdef", bad, size, ByteArrayOutputStream()) {}
                 }
             }
             assertEquals("bad_token", e.code, "size $size")
@@ -374,8 +376,12 @@ class SysBridgeIntegrationTest {
         }
         val reader = scope.launch { runCatching { session.run { } } }
         // La extensión de la prueba no contesta al file_incoming: el PC espera y la sesión se corta antes.
-        scope.launch { kotlinx.coroutines.delay(300); session.close() }
-        assertEquals(OfferReply(null, "disconnected"), session.offerFile("x1", "a.bin", 1, null, timeoutMs = 10_000))
+        val first = scope.async { session.offerFile("x1", "a.bin", 1, null, timeoutMs = 10_000) }
+        agent.wait("file_incoming")
+        // Con la oferta x1 pendiente, otra con el mismo id no la pisa ni sale hacia el PC.
+        assertEquals(OfferReply(null, "busy"), session.offerFile("x1", "b.bin", 2, null))
+        session.close()
+        assertEquals(OfferReply(null, "disconnected"), first.await())
         reader.join()
     }
 

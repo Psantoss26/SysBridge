@@ -25,8 +25,12 @@ class ShareActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val streams = streams(intent)
-        if (streams.isNotEmpty()) {
-            sendFiles(streams)
+        if (streams != null) {
+            if (streams.isNotEmpty()) sendFiles(streams)
+            else { // venían archivos, pero ninguno se puede leer: no se cae al camino del texto
+                Toast.makeText(applicationContext, "No se pudo leer el archivo", Toast.LENGTH_SHORT).show()
+                finish()
+            }
             return
         }
         val text = intent?.takeIf { it.action == Intent.ACTION_SEND }?.getStringExtra(Intent.EXTRA_TEXT)?.trim()
@@ -48,14 +52,18 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
-    /** Las URI de `EXTRA_STREAM`; solo `content:`, que un `file:` podría apuntar a los datos de esta app. */
-    private fun streams(i: Intent?): List<Uri> {
+    /**
+     * Las URI de `EXTRA_STREAM`; solo `content:`, que un `file:` podría apuntar a los datos de esta
+     * app. `null` si no venía ninguna (se comparte texto); vacía si venían, pero ninguna vale.
+     */
+    private fun streams(i: Intent?): List<Uri>? {
         val uris = when (i?.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE ->
                 IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterNotNull()
             else -> emptyList()
         }
+        if (uris.isEmpty()) return null
         return uris.filter { it.scheme == ContentResolver.SCHEME_CONTENT }
     }
 

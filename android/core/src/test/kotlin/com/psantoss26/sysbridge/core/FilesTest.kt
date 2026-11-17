@@ -19,8 +19,8 @@ class FilesTest {
         assertEquals("archivo", cleanName("dir/"))
         assertEquals("abc.txt", cleanName("a\u0000b\nc\u007f.txt"))
         assertEquals("a.txt", cleanName("\ud800a.txt")) // sustituto suelto: no debe lanzar
-        assertEquals("fotogpj.exe", cleanName("foto‮gpj.exe")) // RLO
-        assertEquals("ab", cleanName("a b"))
+        assertEquals("fotogpj.exe", cleanName("foto\u202egpj.exe")) // RLO
+        assertEquals("ab", cleanName("a\u2028b")) // separador de línea
         val largo = cleanName("x".repeat(300) + ".jpg")
         assertTrue(utf8(largo).size <= 200)
         assertTrue(largo.endsWith(".jpg"))

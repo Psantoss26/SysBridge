@@ -187,8 +187,7 @@ object Link {
             "metrics" -> _metrics.value = msg
             "ring" -> withContext(Dispatchers.Main) { Ringer.start(ctx, prefs.server?.name ?: "El PC") }
             "share" -> withContext(Dispatchers.IO) { Received.handle(ctx, msg, prefs.server?.name ?: "el PC") }
-            // La descarga es larga: va aparte para que la sesión siga atendiendo pings y mensajes.
-            "file_offer" -> scope.launch { Transfers.receive(ctx, msg) }
+            "file_offer" -> Transfers.receive(ctx, msg)
             "file_reject" -> Transfers.onReject(msg.str("id"), msg.str("error"))
             "permissions" -> _state.update { st ->
                 if (st is LinkState.Connected) st.copy(permissions = Session.parsePermissions(msg.obj("permissions"))) else st

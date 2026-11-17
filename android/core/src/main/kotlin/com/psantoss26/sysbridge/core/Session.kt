@@ -2,6 +2,7 @@ package com.psantoss26.sysbridge.core
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -11,6 +12,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -18,6 +20,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -110,20 +113,21 @@ class Session internal constructor(
     /**
      * Ofrece un archivo al PC y espera su respuesta. Con `token`, subirlo con [FileTransfer.upload]
      * antes de 60 s; si no, `error` (`forbidden`, `busy`, `no_session`, `no_space`…, o `timeout` y
-     * `disconnected` locales). Necesita que [run] esté leyendo. [id]: `[A-Za-z0-9_-]{1,64}`.
+     * `disconnected` locales). Necesita que [run] esté leyendo. [id]: `[A-Za-z0-9_-]{1,64}`; si ya
+     * hay una oferta pendiente con ese id, `busy` sin mandar nada.
      */
     suspend fun offerFile(id: String, name: String, size: Long, mime: String?, timeoutMs: Long = 30_000): OfferReply {
         val reply = CompletableDeferred<OfferReply>()
-        offers[id] = reply
+        if (offers.putIfAbsent(id, reply) != null) return OfferReply(null, "busy")
         return try {
             send(buildJsonObject {
                 put("type", "file_offer"); put("id", id); put("name", name); put("size", size)
                 mime?.let { put("mime", it) }
             })
             withTimeout(timeoutMs) { reply.await() }
-        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        } catch (e: TimeoutCancellationException) {
             OfferReply(null, "timeout")
-        } catch (e: java.io.IOException) {
+        } catch (e: IOException) {
             OfferReply(null, "disconnected")
         } finally {
             offers.remove(id, reply)
@@ -152,9 +156,9 @@ class Session internal constructor(
                 put("type", "command"); put("id", id); put("action", action); put("args", args)
             })
             withTimeout(timeoutMs) { result.await() }
-        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        } catch (e: TimeoutCancellationException) {
             CommandResult(false, "timeout", null)
-        } catch (e: java.io.IOException) {
+        } catch (e: IOException) {
             CommandResult(false, "disconnected", null)
         } finally {
             pending.remove(id)
@@ -229,7 +233,7 @@ object SysBridge {
                     put("id", device.id); put("name", device.name); put("model", device.model); put("os", device.os)
                 }
                 put("identity_key", identity.publicKey.b64())
-                put("unlock_key", unlockKey?.b64()?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull)
+                put("unlock_key", unlockKey?.b64()?.let(::JsonPrimitive) ?: JsonNull)
                 put("app_version", appVersion)
             })
             val reply = conn.read()

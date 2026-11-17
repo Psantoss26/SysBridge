@@ -21,6 +21,8 @@ import com.psantoss26.sysbridge.core.SysBridgeException
 import com.psantoss26.sysbridge.core.cleanName
 import com.psantoss26.sysbridge.core.long
 import com.psantoss26.sysbridge.core.str
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -50,6 +52,12 @@ object Transfers {
 
     private val mutex = Mutex()
 
+    /**
+     * Último recurso para las corrutinas de [send] y [receive] en `Link.scope`: lo que se escape se
+     * apunta en el registro en vez de tumbar la app. El aviso al usuario ya lo da cada transferencia.
+     */
+    private val guard = CoroutineExceptionHandler { _, e -> Log.e(TAG, "transferencia fallida", e) }
+
     /** El envío en curso, para que un `file_reject` tardío del PC lo pare. */
     private class Active(val id: String) {
         @Volatile var rejected: String? = null
@@ -61,7 +69,7 @@ object Transfers {
     /** Encola [files] para mandarlos al PC; cierra sus descriptores al acabar, salga bien o mal. */
     fun send(ctx: Context, files: List<Outgoing>) {
         val app = ctx.applicationContext
-        Link.scope.launch {
+        Link.scope.launch(guard) {
             try {
                 val s = Link.currentSession()
                 val problem = when {
@@ -112,15 +120,17 @@ object Transfers {
                 } catch (e: IOException) {
                     Log.i(TAG, "envío cortado: ${e.message}")
                     IO_ERROR
-                } catch (e: Exception) { // sin esto, un fallo inesperado tumbaría la app desde Link.scope
-                    Log.w(TAG, "envío fallido", e)
-                    IO_ERROR
                 } finally {
                     runCatching { input.close() }
                 }
             }
             // Si el PC retiró la oferta ya aceptada, su motivo explica el fallo mejor que el corte.
             if (error != null) me.rejected?.let { error = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) { // un fallo inesperado (de la oferta o de la subida) acaba en el aviso de abajo
+            Log.w(TAG, "envío fallido", e)
+            error = IO_ERROR
         } finally {
             if (active === me) active = null
             cancel(ctx, progressId(id))
@@ -150,20 +160,25 @@ object Transfers {
         a.rejected = error ?: "cancelled"
     }
 
-    /** `file_offer` del PC: se guarda en `Download/SysBridge` o se rechaza si no cabe. */
-    suspend fun receive(ctx: Context, offer: JsonObject) {
+    /**
+     * `file_offer` del PC: se guarda en `Download/SysBridge` o se rechaza si no cabe. La descarga es
+     * larga: va aparte para que la sesión siga atendiendo pings y mensajes.
+     */
+    fun receive(ctx: Context, offer: JsonObject) {
         val app = ctx.applicationContext
-        val id = offer.str("id") ?: return
-        val token = offer.str("token")
-        val size = offer.long("size")
-        if (token == null || size == null || size < 0) {
-            Log.i(TAG, "file_offer no válido: $id")
-            Link.currentSession()?.let { s -> runCatching { s.rejectFile(id, "bad_args") } }
-            return
+        Link.scope.launch(guard) {
+            val id = offer.str("id") ?: return@launch
+            val token = offer.str("token")
+            val size = offer.long("size")
+            if (token == null || size == null || size < 0) {
+                Log.i(TAG, "file_offer no válido: $id")
+                Link.currentSession()?.let { s -> runCatching { s.rejectFile(id, "bad_args") } }
+                return@launch
+            }
+            val name = cleanName(offer.str("name") ?: "")
+            val mime = offer.str("mime") ?: "application/octet-stream"
+            mutex.withLock { receiveOne(app, id, token, size, name, mime) }
         }
-        val name = cleanName(offer.str("name") ?: "")
-        val mime = offer.str("mime") ?: "application/octet-stream"
-        mutex.withLock { receiveOne(app, id, token, size, name, mime) }
     }
 
     private suspend fun receiveOne(ctx: Context, id: String, token: String, size: Long, name: String, mime: String) {
@@ -202,8 +217,8 @@ object Transfers {
             progress.show(0)
             error = withContext(Dispatchers.IO) {
                 try {
-                    val out = resolver.openOutputStream(uri) ?: throw IOException("sin flujo de salida")
-                    out.use { FileTransfer.download(s.server, s.host, id, token, size, it, progress::show) }
+                    val pfd = resolver.openFileDescriptor(uri, "w") ?: throw IOException("sin descriptor")
+                    Synced(pfd).use { FileTransfer.download(s.server, s.host, id, token, size, it, progress::show) }
                     val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                     if (resolver.update(uri, done, null, null) == 0) throw IOException("no se pudo publicar")
                     null
@@ -281,6 +296,17 @@ object Transfers {
                 .setOnlyAlertOnce(true)
                 .build()
             notify(ctx, nid, n)
+        }
+    }
+
+    /**
+     * Escritura en el archivo de MediaStore cuyo `flush()` lo deja además en el disco: `download` lo
+     * llama antes de contestar `ok`, así que un fallo al guardar le llega al PC como `write_failed`.
+     */
+    private class Synced(pfd: ParcelFileDescriptor) : ParcelFileDescriptor.AutoCloseOutputStream(pfd) {
+        override fun flush() {
+            super.flush()
+            fd.sync()
         }
     }
 
