@@ -35,6 +35,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Intent
 import android.provider.Settings
 import com.psantoss26.sysbridge.mirror.ControlService
+import com.psantoss26.sysbridge.comm.Contacts
+import com.psantoss26.sysbridge.comm.Sms
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.psantoss26.sysbridge.mirror.Mirror
 import com.psantoss26.sysbridge.mirror.MirrorService
 import androidx.compose.material3.Text
@@ -160,6 +165,7 @@ fun SettingsScreen(state: LinkState) {
                 }
             }
             item { ScreenSettings() }
+            item { CommSettings() }
             item { RingSettings() }
             item {
                 SectionCard(stringResource(R.string.about)) {
@@ -242,6 +248,41 @@ private fun ScreenSettings() {
                 Text(stringResource(if (service) R.string.control_service_on else R.string.control_service_off),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/** Comunicación: SMS y contactos (apagados de serie, piden el permiso de Android al encenderlos) y portapapeles. */
+@Composable
+private fun CommSettings() {
+    val ctx = LocalContext.current
+    var sms by remember { mutableStateOf(Link.prefs.smsShare && Sms.allowed(ctx)) }
+    var contacts by remember { mutableStateOf(Link.prefs.contactsShare && Contacts.allowed(ctx)) }
+    var clip by remember { mutableStateOf(Link.prefs.clipboardReceive) }
+    val askSms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        sms = res.values.all { it }
+        Link.prefs.smsShare = sms
+        if (!sms) Toast.makeText(ctx, R.string.android_permission_missing, Toast.LENGTH_LONG).show()
+    }
+    val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        contacts = ok
+        Link.prefs.contactsShare = ok
+        if (!ok) Toast.makeText(ctx, R.string.android_permission_missing, Toast.LENGTH_LONG).show()
+    }
+    SectionCard(stringResource(R.string.comm_section)) {
+        Text(stringResource(R.string.comm_section_text), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SwitchRow(stringResource(R.string.sms_share), stringResource(R.string.sms_share_why), sms) { on ->
+            if (on && !Sms.allowed(ctx)) askSms.launch(Sms.PERMISSIONS)
+            else { sms = on; Link.prefs.smsShare = on }
+        }
+        SwitchRow(stringResource(R.string.contacts_share), stringResource(R.string.contacts_share_why), contacts) { on ->
+            if (on && !Contacts.allowed(ctx)) askContacts.launch(android.Manifest.permission.READ_CONTACTS)
+            else { contacts = on; Link.prefs.contactsShare = on }
+        }
+        SwitchRow(stringResource(R.string.clipboard_receive), stringResource(R.string.clipboard_receive_why), clip) {
+            clip = it
+            Link.prefs.clipboardReceive = it
         }
     }
 }

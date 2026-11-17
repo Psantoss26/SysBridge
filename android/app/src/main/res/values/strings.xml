@@ -67,7 +67,6 @@
     <string name="clipboard">Portapapeles</string>
     <string name="send_clipboard">Enviar el portapapeles</string>
     <string name="send_clipboard_text">El texto del móvil se copia en el PC</string>
-    <string name="media">Multimedia</string>
     <string name="previous">Anterior</string>
     <string name="play_pause">Reproducir o pausar</string>
     <string name="next">Siguiente</string>
@@ -82,9 +81,6 @@
     <string name="done_find">El PC está pitando</string>
     <string name="done_clipboard">Enviado al portapapeles del PC</string>
     <string name="clipboard_empty">El portapapeles del móvil está vacío</string>
-    <string name="done_previous">Anterior</string>
-    <string name="done_play_pause">Reproducir/pausa</string>
-    <string name="done_next">Siguiente</string>
     <string name="done_volume_down">Volumen −5</string>
     <string name="done_volume_up">Volumen +5</string>
     <string name="done_muted">Silenciado</string>
@@ -234,7 +230,6 @@
     <string name="key_end">Fin</string>
     <string name="function_keys">F1–F12</string>
     <string name="speed">Velocidad del puntero</string>
-    <string name="no_pc_input">Este PC no deja usar el móvil como ratón y teclado. Se cambia en las preferencias de SysBridge en el PC.</string>
     <string name="presenter_next">Siguiente</string>
     <string name="presenter_prev">Anterior</string>
     <string name="presenter_start">Empezar</string>
@@ -270,4 +265,16 @@
     <string name="err_not_same_process">Ese proceso ya no es el mismo; actualiza la lista</string>
     <string name="err_not_allowed">Ese proceso no se puede cerrar desde el móvil</string>
     <string name="err_unknown_macro">El PC ya no tiene esa macro</string>
+
+    <!-- Fase 3: comunicación -->
+    <string name="tile_clipboard">Enviar portapapeles</string>
+    <string name="comm_section">Comunicación</string>
+    <string name="comm_section_text">Lo que el PC puede ver de este móvil. Cada cosa se activa aquí y Android pide su permiso.</string>
+    <string name="sms_share">Mensajes en el PC</string>
+    <string name="sms_share_why">Leer y mandar SMS desde el panel del PC, y ver los nuevos al momento</string>
+    <string name="contacts_share">Contactos en el PC</string>
+    <string name="contacts_share_why">Nombres en las conversaciones y buscar a quién escribir</string>
+    <string name="clipboard_receive">Recibir el portapapeles del PC</string>
+    <string name="clipboard_receive_why">Lo que copias en el PC se copia aquí (si en el PC está activado)</string>
+    <string name="android_permission_missing">Android no ha dado el permiso: actívalo en los ajustes de la app</string>
 </resources>

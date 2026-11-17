@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.put
 import java.util.concurrent.atomic.AtomicInteger
 
 sealed interface LinkState {
@@ -64,7 +65,7 @@ sealed interface LinkState {
 object Link {
     private const val TAG = "SysBridge"
     /** Lo que la app sabe hacer cuando el PC se lo pide; va en el hello. */
-    private val CAPABILITIES = listOf("ring", "share", "notifications", "files", "screen")
+    private val CAPABILITIES = listOf("ring", "share", "notifications", "files", "screen", "sms", "contacts", "clipboard")
     private lateinit var ctx: Context
     lateinit var prefs: Prefs
         private set
@@ -208,6 +209,10 @@ object Link {
             "unpaired" -> forgetLocal()
             "unlock_request" -> Unlock.onRequest(ctx, msg)
             "stream_request" -> com.psantoss26.sysbridge.mirror.Mirror.onRequest(ctx, msg)
+            "rpc" -> session?.let { s -> scope.launch { com.psantoss26.sysbridge.comm.Rpc.handle(ctx, s, msg) } }
+            "clipboard" -> if (prefs.clipboardReceive) msg.str("text")?.let { text ->
+                withContext(Dispatchers.Main) { com.psantoss26.sysbridge.comm.PhoneClipboard.set(ctx, text, prefs.server?.name) }
+            }
             "stream_stop" -> com.psantoss26.sysbridge.mirror.Mirror.onStop(ctx, msg.str("id"))
             "unlock_cancel" -> Unlock.onCancel(ctx, msg.str("id"))
             "notification_action" -> {
@@ -350,6 +355,18 @@ object Link {
     suspend fun unpair() {
         session?.let { s -> runCatching { withTimeout(3_000) { s.unpair() } } }
         forgetLocal()
+    }
+
+    /** Un evento del móvil para el PC (p. ej. `sms_received`); sin conexión se pierde. */
+    fun event(name: String, data: JsonObject) {
+        val s = session ?: return
+        scope.launch {
+            runCatching {
+                s.send(kotlinx.serialization.json.buildJsonObject {
+                    put("type", "phone_event"); put("event", name); put("data", data)
+                })
+            }
+        }
     }
 
     /** Enciende el PC por la red con las interfaces que dio en el último welcome. */

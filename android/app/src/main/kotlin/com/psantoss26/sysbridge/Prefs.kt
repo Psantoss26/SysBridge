@@ -55,6 +55,21 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("screen_control", false)
         set(v) = sp.edit().putBoolean("screen_control", v).apply()
 
+    /** «Mensajes en el PC»: el PC puede leer y mandar SMS (apagado de serie). */
+    var smsShare: Boolean
+        get() = sp.getBoolean("sms_share", false)
+        set(v) = sp.edit().putBoolean("sms_share", v).apply()
+
+    /** «Contactos en el PC»: el PC puede buscar en los contactos (apagado de serie). */
+    var contactsShare: Boolean
+        get() = sp.getBoolean("contacts_share", false)
+        set(v) = sp.edit().putBoolean("contacts_share", v).apply()
+
+    /** Copiar en el móvil lo que se copia en el PC (si el PC lo manda). */
+    var clipboardReceive: Boolean
+        get() = sp.getBoolean("clipboard_receive", true)
+        set(v) = sp.edit().putBoolean("clipboard_receive", v).apply()
+
     /** Interfaces del PC para encenderlo por la red (Wake-on-LAN), tal como llegan en el welcome. */
     var wol: List<com.psantoss26.sysbridge.core.WakeOnLan.Target>
         get() = sp.getString("wol", null)?.let {

@@ -62,7 +62,6 @@
     <string name="clipboard">Clipboard</string>
     <string name="send_clipboard">Send the clipboard</string>
     <string name="send_clipboard_text">The phone\'s text is copied on the PC</string>
-    <string name="media">Media</string>
     <string name="previous">Previous</string>
     <string name="play_pause">Play or pause</string>
     <string name="next">Next</string>
@@ -77,9 +76,6 @@
     <string name="done_find">The PC is beeping</string>
     <string name="done_clipboard">Sent to the PC clipboard</string>
     <string name="clipboard_empty">The phone clipboard is empty</string>
-    <string name="done_previous">Previous</string>
-    <string name="done_play_pause">Play/pause</string>
-    <string name="done_next">Next</string>
     <string name="done_volume_down">Volume −5</string>
     <string name="done_volume_up">Volume +5</string>
     <string name="done_muted">Muted</string>
@@ -223,7 +219,6 @@
     <string name="key_end">End</string>
     <string name="function_keys">F1–F12</string>
     <string name="speed">Pointer speed</string>
-    <string name="no_pc_input">This PC does not let the phone act as mouse and keyboard. Change it in the SysBridge preferences on the PC.</string>
     <string name="presenter_next">Next</string>
     <string name="presenter_prev">Previous</string>
     <string name="presenter_start">Start</string>
@@ -259,4 +254,15 @@
     <string name="err_not_same_process">That process is not the same any more; refresh the list</string>
     <string name="err_not_allowed">That process cannot be closed from the phone</string>
     <string name="err_unknown_macro">The PC no longer has that macro</string>
+
+    <string name="tile_clipboard">Send clipboard</string>
+    <string name="comm_section">Communication</string>
+    <string name="comm_section_text">What the PC may see on this phone. Each is switched on here and Android asks for its permission.</string>
+    <string name="sms_share">Messages on the PC</string>
+    <string name="sms_share_why">Read and send SMS from the PC panel, and see new ones at once</string>
+    <string name="contacts_share">Contacts on the PC</string>
+    <string name="contacts_share_why">Names in conversations and finding whom to write to</string>
+    <string name="clipboard_receive">Receive the PC\'s clipboard</string>
+    <string name="clipboard_receive_why">What you copy on the PC is copied here (if the PC has it switched on)</string>
+    <string name="android_permission_missing">Android did not grant the permission: allow it in the app settings</string>
 </resources>
