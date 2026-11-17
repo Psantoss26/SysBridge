@@ -3,6 +3,7 @@
 #
 #   ./instalar.sh            servicio + extensión
 #   ./instalar.sh --huella   además, añade el desbloqueo con la huella del móvil a gdm-password
+#   ./instalar.sh --webcam   además, la cámara virtual «SysBridge» para usar la del móvil como webcam
 set -euo pipefail
 
 [[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
@@ -10,9 +11,11 @@ set -euo pipefail
 SRC="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 USUARIO="${SUDO_USER:-}"
 HUELLA=0
+WEBCAM=0
 for a in "$@"; do
     case "$a" in
         --huella) HUELLA=1 ;;
+        --webcam) WEBCAM=1 ;;
         --usuario=*) USUARIO="${a#*=}" ;;
         *) echo "Opción desconocida: $a" >&2; exit 2 ;;
     esac
@@ -121,6 +124,10 @@ sudo -u "$USUARIO" mkdir -p "$(dirname "$DEST")"
 rm -rf "$DEST"
 sudo -u "$USUARIO" cp -r "$SRC/extension/$EXT_UUID" "$DEST"
 sudo -u "$USUARIO" glib-compile-schemas "$DEST/schemas"
+# Nautilus: clic derecho → Scripts → «Enviar al móvil».
+NAUT="$HOME_U/.local/share/nautilus/scripts"
+sudo -u "$USUARIO" mkdir -p "$NAUT"
+sudo -u "$USUARIO" install -m 0755 "$SRC/tools/nautilus-enviar-al-movil" "$NAUT/Enviar al móvil"
 UID_U=$(id -u "$USUARIO")
 if sudo -u "$USUARIO" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_U/bus" \
         gnome-extensions enable "$EXT_UUID" 2>/dev/null; then
@@ -142,6 +149,22 @@ if ((HUELLA)); then
     fi
 fi
 
+if ((WEBCAM)); then
+    paso "Cámara virtual «SysBridge» (v4l2loopback)"
+    modinfo v4l2loopback >/dev/null 2>&1 || apt-get install -y v4l2loopback-dkms
+    # exclusive_caps=1: Chrome y Meet solo enseñan cámaras que se anuncian como de captura.
+    printf 'options v4l2loopback devices=1 video_nr=42 card_label=SysBridge exclusive_caps=1\n' \
+        > /etc/modprobe.d/sysbridge-webcam.conf
+    echo v4l2loopback > /etc/modules-load.d/sysbridge-webcam.conf
+    if grep -qx SysBridge /sys/class/video4linux/video*/name 2>/dev/null; then
+        echo "ya estaba"
+    elif lsmod | grep -q '^v4l2loopback'; then
+        echo "v4l2loopback ya está cargado con otra configuración: se usará al reiniciar"
+    else
+        modprobe v4l2loopback && echo "lista: /dev/video42"
+    fi
+fi
+
 paso "Listo"
 cat <<EOF
   sysbridge estado        estado del servicio y del móvil
@@ -149,3 +172,4 @@ cat <<EOF
   journalctl -u sysbridged -f
 EOF
 ((HUELLA)) || echo "  Para entrar con la huella del móvil: ./instalar.sh --huella"
+((WEBCAM)) || echo "  Para usar la cámara del móvil como webcam: ./instalar.sh --webcam"

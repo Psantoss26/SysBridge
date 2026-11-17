@@ -197,10 +197,15 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         await self.paired_phone()
         d = self.write_tmp("x.txt", b"x").parent
         ok = self.write_tmp("ok.txt", b"ok")
-        code, out, err = await self.run_cli("enviar-archivo", d, ok)
-        self.assertEqual(code, 1)
-        self.assertIn(f"{d}: No es un archivo normal", err)
-        self.assertIn("✓ ok.txt", out)
+        (d / "sub").mkdir()
+        (d / "sub" / "y.txt").write_bytes(b"y")
+        (d / ".oculto").write_bytes(b"no")
+        # Una carpeta manda todos sus archivos (subcarpetas incluidas, sin ocultos).
+        code, out, err = await self.run_cli("enviar-archivo", d)
+        self.assertEqual(code, 0, err)
+        for name in ("ok.txt", "x.txt", "y.txt"):
+            self.assertIn(f"✓ {name}", out)
+        self.assertNotIn("oculto", out)
         # Sin móvil conectado el error sale con su mensaje, y con 1.
         await self.phones[0].close()
         await asyncio.sleep(0.2)

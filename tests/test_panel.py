@@ -37,6 +37,19 @@ class PanelModelTest(unittest.TestCase):
         self.assertEqual(model.share_payload("hola"), {"type": "share", "kind": "text", "content": "hola"})
         self.assertIsNone(model.share_payload("x" * (model.SHARE_MAX_TEXT + 1)))
 
+    def test_expand_paths(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)
+            (p / "a.txt").write_text("a")
+            (p / "sub").mkdir()
+            (p / "sub" / "b.txt").write_text("b")
+            (p / ".git").mkdir()
+            (p / ".git" / "c").write_text("c")
+            got = [Path(x).name for x in model.expand_paths([str(p), str(p / "a.txt")])]
+            self.assertEqual(got, ["a.txt", "b.txt", "a.txt"])
+            self.assertEqual(len(model.expand_paths([str(p)], limit=1)), 1)
+
     def test_file_error(self):
         self.assertEqual(model.file_error("no_space"), "El móvil no tiene espacio")
         self.assertIn("raro", model.file_error("raro"))

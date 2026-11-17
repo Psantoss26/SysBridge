@@ -216,6 +216,22 @@ def enviar_un_archivo(ruta, device_id, tty):
         s.close()
 
 
+MAX_ARCHIVOS = 1000
+
+
+def expandir(rutas):
+    """Las carpetas se cambian por sus archivos (recorridas enteras, sin ocultos), en orden."""
+    out = []
+    for ruta in rutas:
+        if os.path.isdir(ruta):
+            for base, dirs, files in os.walk(ruta):
+                dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                out += [os.path.join(base, f) for f in sorted(files) if not f.startswith(".")]
+        else:
+            out.append(ruta)
+    return out
+
+
 def enviar_archivo(args):
     device_id = None
     if args.movil:
@@ -223,7 +239,10 @@ def enviar_archivo(args):
         device_id = un_movil(st, args.movil)["id"]
     tty = sys.stdout.isatty()
     fallos = 0
-    for ruta in args.rutas:
+    rutas = expandir(args.rutas)
+    if len(rutas) > MAX_ARCHIVOS:
+        sys.exit(f"Son {len(rutas)} archivos: como mucho {MAX_ARCHIVOS} de una vez")
+    for ruta in rutas:
         error = enviar_un_archivo(ruta, device_id, tty)
         if error:
             fallos += 1

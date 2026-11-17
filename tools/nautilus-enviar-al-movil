@@ -1,0 +1,10 @@
+#!/bin/sh
+# Script de Nautilus: clic derecho → Scripts → «Enviar al móvil». Manda lo seleccionado (archivos o
+# carpetas) al móvil con la CLI de SysBridge; el progreso y el resultado salen como notificación.
+# instalar.sh lo copia en ~/.local/share/nautilus/scripts/.
+[ "$#" -gt 0 ] || exit 0
+if out=$(sysbridge enviar-archivo "$@" 2>&1); then
+    notify-send -i phone-symbolic "SysBridge" "Enviado al móvil: $#"
+else
+    notify-send -i dialog-warning-symbolic "SysBridge" "$(printf '%s' "$out" | tail -n 3)"
+fi

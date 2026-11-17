@@ -32,6 +32,22 @@ SHARE_ERRORS = {
 NETWORKS = {"wifi": "Wi-Fi", "cellular": "Datos móviles", "ethernet": "Ethernet", "vpn": "VPN"}
 
 
+def expand_paths(paths: list[str], limit: int = 1000) -> list[str]:
+    """Las carpetas se cambian por sus archivos (recorridas enteras, sin ocultos)."""
+    import os
+    out = []
+    for p in paths:
+        if os.path.isdir(p):
+            for base, dirs, files in os.walk(p):
+                dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                out += [os.path.join(base, f) for f in sorted(files) if not f.startswith(".")]
+        else:
+            out.append(p)
+        if len(out) > limit:
+            break
+    return out[:limit]
+
+
 def file_error(code: str | None) -> str:
     return FILE_ERRORS.get(code or "", f"No se pudo enviar ({code})")
 

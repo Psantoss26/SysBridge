@@ -19,6 +19,7 @@ systemctl disable --now sysbridged 2>/dev/null || true
 rm -f /etc/systemd/system/sysbridged.service
 systemctl daemon-reload
 rm -f /etc/avahi/services/sysbridge.service
+rm -f /etc/modprobe.d/sysbridge-webcam.conf /etc/modules-load.d/sysbridge-webcam.conf
 rm -rf /usr/lib/sysbridge /usr/share/doc/sysbridge /usr/bin/sysbridge /usr/bin/sysbridge-panel
 rm -f /usr/share/applications/io.github.psantoss26.SysBridge.desktop \
     /usr/share/icons/hicolor/scalable/apps/io.github.psantoss26.SysBridge.svg
@@ -31,6 +32,7 @@ if [[ -n "$USUARIO" && "$USUARIO" != root ]]; then
     sudo -u "$USUARIO" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_U/bus" \
         gnome-extensions disable "$EXT_UUID" 2>/dev/null || true
     rm -rf "$(getent passwd "$USUARIO" | cut -d: -f6)/.local/share/gnome-shell/extensions/$EXT_UUID"
+    rm -f "$(getent passwd "$USUARIO" | cut -d: -f6)/.local/share/nautilus/scripts/Enviar al móvil"
 fi
 
 if ((PURGAR)); then

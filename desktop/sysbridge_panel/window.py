@@ -371,6 +371,7 @@ class PanelWindow(Adw.ApplicationWindow):
 
     def send_paths(self, paths: list[str]):
         """Envía los archivos de uno en uno, en orden (el servicio también los pone en cola)."""
+        paths = model.expand_paths(paths)
         if not paths:
             return
         self._transfer_group.set_visible(True)
