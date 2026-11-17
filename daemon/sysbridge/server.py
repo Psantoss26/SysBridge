@@ -13,7 +13,7 @@ import socket
 import ssl
 from pathlib import Path
 
-from . import DEFAULT_PORT, __version__, crypto
+from . import DEFAULT_PORT, PROTOCOL_VERSION, __version__, crypto
 from .agents import Agent, AgentLink
 from .battery import PhoneStatus
 from .commands import Commands
@@ -219,7 +219,8 @@ class Daemon:
 
     def server_info(self) -> dict:
         return {"id": self.store.server_id, "name": self.hostname, "user": self.owner,
-                "port": self.port, "fingerprint": self.fingerprint, "version": __version__}
+                "port": self.port, "fingerprint": self.fingerprint, "version": __version__,
+                "protocol": PROTOCOL_VERSION}
 
     def status(self) -> dict:
         devices = []

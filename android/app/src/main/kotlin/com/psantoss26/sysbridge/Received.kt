@@ -93,20 +93,20 @@ object Received {
             Intent(ctx, ReceivedReceiver::class.java).setAction(action).putExtra(EXTRA_ID, item.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val copy = Notification.Action.Builder(null, "Copiar", broadcast(ACTION_COPY)).build()
+        val copy = Notification.Action.Builder(null, ctx.getString(R.string.copy), broadcast(ACTION_COPY)).build()
         val isUrl = item.kind == "url"
         val preview = if (item.content.length > 2_000) item.content.take(2_000) + "…" else item.content
         val n = Notification.Builder(ctx, SysBridgeApp.CH_SHARE)
             .setSmallIcon(R.drawable.ic_link)
-            .setContentTitle(if (isUrl) "Enlace de $from" else "Texto de $from")
+            .setContentTitle(ctx.getString(if (isUrl) R.string.link_from else R.string.text_from, from))
             .setContentText(preview.lineSequence().first())
             .setStyle(Notification.BigTextStyle().bigText(preview))
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(if (isUrl) activity(ACTION_OPEN) else broadcast(ACTION_COPY))
             .setDeleteIntent(broadcast(ACTION_DISMISS))
             .apply {
-                if (isUrl) addAction(Notification.Action.Builder(null, "Abrir", activity(ACTION_OPEN)).build()).addAction(copy)
-                else addAction(copy).addAction(Notification.Action.Builder(null, "Compartir", activity(ACTION_SHARE)).build())
+                if (isUrl) addAction(Notification.Action.Builder(null, ctx.getString(R.string.open), activity(ACTION_OPEN)).build()).addAction(copy)
+                else addAction(copy).addAction(Notification.Action.Builder(null, ctx.getString(R.string.share), activity(ACTION_SHARE)).build())
             }
             .setAutoCancel(true)
             .build()
@@ -117,7 +117,7 @@ object Received {
         ctx.getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText(if (item.kind == "url") "Enlace" else "Texto", item.content))
         // Desde Android 13 el sistema ya enseña su propio aviso al copiar.
-        if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, "Copiado", Toast.LENGTH_SHORT).show()
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, R.string.copied, Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -155,7 +155,7 @@ class ReceivedActivity : Activity() {
                 try {
                     startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (e: Exception) {
-                    Toast.makeText(this, "No hay ninguna app para abrirlo", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, R.string.open_with_failed, Toast.LENGTH_SHORT).show()
                 }
             }
             Received.forget(this, item.id)

@@ -10,20 +10,20 @@ class SysBridgeApp : Application() {
         instance = this
         Link.init(this)
         getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
-            NotificationChannel(CH_LINK, "Conexión con el PC", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Aviso fijo mientras el móvil está enlazado con el PC"
+            NotificationChannel(CH_LINK, getString(R.string.ch_link), NotificationManager.IMPORTANCE_LOW).apply {
+                description = getString(R.string.ch_link_desc)
                 setShowBadge(false)
             },
-            NotificationChannel(CH_RING, "Buscar el móvil", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Cuando el PC hace sonar el móvil"
+            NotificationChannel(CH_RING, getString(R.string.ch_ring), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = getString(R.string.ch_ring_desc)
                 setSound(null, null) // suena el tono de alarma, no el de la notificación
                 enableVibration(false)
             },
-            NotificationChannel(CH_SHARE, "Recibido del PC", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Enlaces, textos y archivos que envías desde el PC"
+            NotificationChannel(CH_SHARE, getString(R.string.ch_share), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = getString(R.string.ch_share_desc)
             },
-            NotificationChannel(CH_FILES, "Archivos", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Progreso de los archivos que van y vienen del PC, y archivos enviados"
+            NotificationChannel(CH_FILES, getString(R.string.ch_files), NotificationManager.IMPORTANCE_LOW).apply {
+                description = getString(R.string.ch_files_desc)
                 setShowBadge(false)
             },
             NotificationChannel(CH_MIRROR, getString(R.string.ch_mirror), NotificationManager.IMPORTANCE_HIGH).apply {
@@ -33,8 +33,8 @@ class SysBridgeApp : Application() {
                 description = getString(R.string.ch_mirror_live_desc)
                 setShowBadge(false)
             },
-            NotificationChannel(CH_UNLOCK, "Desbloquear el PC", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Cuando el PC pide tu huella para iniciar sesión"
+            NotificationChannel(CH_UNLOCK, getString(R.string.ch_unlock), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = getString(R.string.ch_unlock_desc)
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             },
         ))

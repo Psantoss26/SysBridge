@@ -81,7 +81,7 @@ object Transfers {
                 if (problem != null) {
                     val n = Notification.Builder(app, SysBridgeApp.CH_FILES)
                         .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-                        .setContentTitle(if (files.size == 1) "No se pudo enviar ${files[0].name}" else "No se pudieron enviar los archivos")
+                        .setContentTitle(if (files.size == 1) app.getString(R.string.send_failed_one, files[0].name) else app.getString(R.string.send_failed_many))
                         .setContentText(errorText(problem))
                         .setAutoCancel(true)
                         .build()
@@ -101,7 +101,7 @@ object Transfers {
         active = me
         var error: String? = IO_ERROR
         try {
-            val progress = Progress(ctx, progressId(id), "Enviando ${f.name}", android.R.drawable.stat_sys_upload, f.size)
+            val progress = Progress(ctx, progressId(id), ctx.getString(R.string.sending_name, f.name), android.R.drawable.stat_sys_upload, f.size)
             progress.show(0)
             // Se pide en cada archivo: si la conexión se cortó con el anterior, sirve la nueva.
             val s = Link.currentSession()
@@ -139,8 +139,8 @@ object Transfers {
                 .apply {
                     val e = error
                     if (e == null) History.add(History.Kind.FILE_OUT, R.string.hist_file_out, f.name)
-                    if (e == null) setContentTitle("Enviado al PC").setContentText(f.name)
-                    else setContentTitle("No se pudo enviar ${f.name}").setContentText(errorText(e))
+                    if (e == null) setContentTitle(ctx.getString(R.string.sent_to_pc)).setContentText(f.name)
+                    else setContentTitle(ctx.getString(R.string.send_failed_one, f.name)).setContentText(errorText(e))
                 }
                 .setAutoCancel(true)
                 .build()
@@ -193,7 +193,7 @@ object Transfers {
             .getOrDefault(Long.MAX_VALUE)
         if (free < size + SPARE_BYTES) {
             runCatching { s.rejectFile(id, "no_space") }
-            notify(ctx, resultId(id), failed(ctx, name, "No hay espacio en el móvil"))
+            notify(ctx, resultId(id), failed(ctx, name, ctx.getString(R.string.no_space_phone)))
             return
         }
         val resolver = ctx.contentResolver
@@ -209,12 +209,12 @@ object Transfers {
         }
         if (uri == null) {
             runCatching { s.rejectFile(id, "write_failed") }
-            notify(ctx, resultId(id), failed(ctx, name, "No se pudo guardar en el móvil"))
+            notify(ctx, resultId(id), failed(ctx, name, ctx.getString(R.string.save_failed_phone)))
             return
         }
         var error: String? = IO_ERROR
         try {
-            val progress = Progress(ctx, progressId(id), "Recibiendo $name", android.R.drawable.stat_sys_download, size)
+            val progress = Progress(ctx, progressId(id), ctx.getString(R.string.receiving_name, name), android.R.drawable.stat_sys_download, size)
             progress.show(0)
             error = withContext(Dispatchers.IO) {
                 try {
@@ -255,14 +255,14 @@ object Transfers {
             ctx, resultId(uri.toString()), view,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val from = Link.server?.name ?: "el PC"
+        val from = Link.server?.name ?: ctx.getString(R.string.the_pc)
         return Notification.Builder(ctx, SysBridgeApp.CH_SHARE)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Archivo de $from")
+            .setContentTitle(ctx.getString(R.string.file_from, from))
             .setContentText(name)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "Abrir", open).build())
+            .addAction(Notification.Action.Builder(null, ctx.getString(R.string.open), open).build())
             .setAutoCancel(true)
             .build()
     }
@@ -270,7 +270,7 @@ object Transfers {
     private fun failed(ctx: Context, name: String, why: String): Notification =
         Notification.Builder(ctx, SysBridgeApp.CH_FILES)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("No se pudo recibir $name")
+            .setContentTitle(ctx.getString(R.string.receive_failed, name))
             .setContentText(why)
             .setAutoCancel(true)
             .build()
@@ -293,7 +293,7 @@ object Transfers {
             val n = Notification.Builder(ctx, SysBridgeApp.CH_FILES)
                 .setSmallIcon(icon)
                 .setContentTitle(title)
-                .setContentText("${Formatter.formatShortFileSize(ctx, done)} de ${Formatter.formatShortFileSize(ctx, size)}")
+                .setContentText(ctx.getString(R.string.used_of, Formatter.formatShortFileSize(ctx, done), Formatter.formatShortFileSize(ctx, size)))
                 .setProgress(100, pct, size <= 0)
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setOngoing(true)

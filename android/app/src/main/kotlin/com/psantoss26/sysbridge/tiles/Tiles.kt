@@ -11,31 +11,31 @@ import kotlinx.coroutines.withContext
 /** Icono de ajustes rápidos que manda una orden al PC y enseña el resultado en el subtítulo. */
 abstract class ActionTile(
     private val action: String,
-    private val done: String,
+    private val done: Int,
     private val args: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
 ) : TileService() {
     override fun onStartListening() = refresh(null)
 
     override fun onClick() {
         if (!Link.paired) return
-        refresh("Enviando…")
+        refresh(getString(com.psantoss26.sysbridge.R.string.sending))
         Link.scope.launch {
             val r = Link.command(action, args)
-            withContext(Dispatchers.Main) { refresh(if (r.ok) done else errorText(r.error)) }
+            withContext(Dispatchers.Main) { refresh(if (r.ok) getString(done) else errorText(r.error)) }
         }
     }
 
     private fun refresh(subtitle: String?) {
         val t = qsTile ?: return
         t.state = if (Link.paired) Tile.STATE_INACTIVE else Tile.STATE_UNAVAILABLE
-        t.subtitle = subtitle ?: Link.prefs.server?.name ?: "Sin emparejar"
+        t.subtitle = subtitle ?: Link.prefs.server?.name ?: getString(com.psantoss26.sysbridge.R.string.not_paired)
         t.updateTile()
     }
 }
 
-class LockTile : ActionTile("lock", "Bloqueado")
+class LockTile : ActionTile("lock", com.psantoss26.sysbridge.R.string.tile_locked)
 
-class FindPcTile : ActionTile("find_pc", "Sonando")
+class FindPcTile : ActionTile("find_pc", com.psantoss26.sysbridge.R.string.tile_ringing)
 
 /** «Enviar portapapeles»: abre un instante una actividad transparente (solo así se puede leer). */
 class ClipboardTile : TileService() {
@@ -60,7 +60,7 @@ class ClipboardTile : TileService() {
     }
 }
 
-class MediaTile : ActionTile("media", "⏯", kotlinx.serialization.json.buildJsonObject {
+class MediaTile : ActionTile("media", com.psantoss26.sysbridge.R.string.done_play_pause_tile, kotlinx.serialization.json.buildJsonObject {
     put("key", kotlinx.serialization.json.JsonPrimitive("play_pause"))
 })
 

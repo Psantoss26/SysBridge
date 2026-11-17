@@ -1,4 +1,8 @@
-# SysBridge protocol (v1)
+# SysBridge protocol (v2)
+
+`welcome.server.protocol` is `2`. It only changes for something an older client could not handle;
+everything added in a compatible way is announced as a capability (`welcome.capabilities` from the PC,
+`hello.capabilities` from the phone), and each side hides what the other lacks.
 
 Three channels, all newline-delimited JSON (one object per line, UTF-8, max 8 MiB per line).
 Every message has a `type`. Requests that expect a reply carry an `id` (string) that the reply echoes.

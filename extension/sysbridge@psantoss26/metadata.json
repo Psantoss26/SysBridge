@@ -1,7 +1,7 @@
 {
   "uuid": "sysbridge@psantoss26",
   "name": "SysBridge",
-  "description": "Keeps your phone linked to this PC over the local network: phone status and battery in Quick Settings, QR pairing, find your phone, files both ways, phone notifications with actions and replies, and commands from the phone (lock, suspend, media, volume, links, clipboard). Works with the sysbridged service, which also lets the phone approve logins with its fingerprint.",
+  "description": "Your Android phone on your Ubuntu PC over the local network, no cloud: status and battery in Quick Settings, QR pairing, files both ways, phone notifications with replies, SMS, its live screen in a docked panel with mouse and keyboard control, the phone as touchpad, keyboard, presenter and media remote, clipboard sync, proximity lock and fingerprint unlock. Works with the sysbridged service.",
   "shell-version": [
     "49",
     "50",
@@ -11,7 +11,8 @@
     "user",
     "unlock-dialog"
   ],
-  "version": 2,
+  "version": 3,
   "url": "https://github.com/Psantoss26/sysbridge",
-  "settings-schema": "org.gnome.shell.extensions.sysbridge"
+  "settings-schema": "org.gnome.shell.extensions.sysbridge",
+  "version-name": "0.9.0"
 }

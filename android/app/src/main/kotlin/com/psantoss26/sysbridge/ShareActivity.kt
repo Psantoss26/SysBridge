@@ -38,8 +38,8 @@ class ShareActivity : ComponentActivity() {
             val r = if (isUrl) Link.command("open_url", buildJsonObject { put("url", text) })
             else Link.command("clipboard_set", buildJsonObject { put("text", text) })
             val msg = when {
-                r.ok && isUrl -> "Abierto en el PC"
-                r.ok -> "Copiado en el portapapeles del PC"
+                r.ok && isUrl -> getString(R.string.share_opened)
+                r.ok -> getString(R.string.done_clipboard)
                 else -> errorText(r.error)
             }
             Toast.makeText(applicationContext, msg, Toast.LENGTH_SHORT).show()

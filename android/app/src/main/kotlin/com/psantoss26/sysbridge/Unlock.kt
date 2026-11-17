@@ -101,14 +101,14 @@ object Unlock {
         )
         val n = Notification.Builder(ctx, SysBridgeApp.CH_UNLOCK)
             .setSmallIcon(R.drawable.ic_lock)
-            .setContentTitle("Desbloquear ${req.host}")
-            .setContentText("Toca y pon el dedo para entrar como ${req.user}")
+            .setContentTitle(ctx.getString(R.string.unlock_title, req.host))
+            .setContentText(ctx.getString(R.string.unlock_text, req.user))
             .setCategory(Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setFullScreenIntent(open, true)
-            .addAction(Notification.Action.Builder(null, "Desbloquear", open).build())
-            .addAction(Notification.Action.Builder(null, "Rechazar", deny).build())
+            .addAction(Notification.Action.Builder(null, ctx.getString(R.string.unlock_action), open).build())
+            .addAction(Notification.Action.Builder(null, ctx.getString(R.string.mirror_deny), deny).build())
             .setTimeoutAfter(expiresSec * 1000L)
             .setAutoCancel(true)
             .build()
@@ -154,20 +154,20 @@ class UnlockActivity : Activity() {
     private fun prompt() {
         val req = Unlock.pending.value
         if (req == null || req.expired) {
-            Toast.makeText(this, "La petición de desbloqueo ya no está activa", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.unlock_gone), Toast.LENGTH_SHORT).show()
             finish()
             return
         }
         val sig = try {
             Unlock.signature()
         } catch (e: KeyPermanentlyInvalidatedException) {
-            Toast.makeText(this, "Has cambiado las huellas del móvil: vuelve a emparejarlo para desbloquear el PC", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.unlock_changed), Toast.LENGTH_LONG).show()
             Unlock.answer(this, req, null)
             finish()
             return
         } catch (e: Exception) {
             Log.w("SysBridge", "sin clave de desbloqueo", e)
-            Toast.makeText(this, "Este móvil no tiene la clave de desbloqueo", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.unlock_no_key_toast), Toast.LENGTH_LONG).show()
             Unlock.answer(this, req, null)
             finish()
             return
@@ -175,11 +175,11 @@ class UnlockActivity : Activity() {
         shownId = req.id
         val signal = CancellationSignal().also { cancel = it }
         val bp = BiometricPrompt.Builder(this)
-            .setTitle("Desbloquear ${req.host}")
-            .setSubtitle("Sesión de ${req.user}")
+            .setTitle(getString(R.string.unlock_title, req.host))
+            .setSubtitle(getString(R.string.unlock_session, req.user))
             .setDescription(serviceLabel(req.service))
             .setConfirmationRequired(false)
-            .setNegativeButton("Rechazar", mainExecutor) { _, _ -> deny(req) }
+            .setNegativeButton(getString(R.string.mirror_deny), mainExecutor) { _, _ -> deny(req) }
             .build()
         bp.authenticate(BiometricPrompt.CryptoObject(sig), signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -187,7 +187,7 @@ class UnlockActivity : Activity() {
                 val signed = runCatching { s!!.run { update(Unlock.payload(req)); sign() } }.getOrNull()
                 answered = true
                 if (signed == null || req.expired) {
-                    Toast.makeText(this@UnlockActivity, "No se pudo firmar a tiempo", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@UnlockActivity, getString(R.string.unlock_late), Toast.LENGTH_SHORT).show()
                     Unlock.answer(this@UnlockActivity, req, null)
                 } else {
                     Unlock.answer(this@UnlockActivity, req, signed)

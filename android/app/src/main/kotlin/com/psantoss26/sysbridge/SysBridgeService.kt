@@ -75,12 +75,12 @@ class SysBridgeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun notification(st: LinkState): Notification {
-        val name = Link.prefs.server?.name ?: "el PC"
+        val name = Link.prefs.server?.name ?: getString(R.string.the_pc)
         val (title, text) = when (st) {
-            is LinkState.Connected -> "Conectado a $name" to "vía ${st.host}"
+            is LinkState.Connected -> getString(R.string.svc_connected, name) to getString(R.string.svc_via, st.host)
             is LinkState.Connecting ->
-                (if (st.reconnecting) "Reconectando con $name…" else "Buscando $name…") to (st.error ?: "Reintentando")
-            else -> "SysBridge" to "En pausa"
+                getString(if (st.reconnecting) R.string.svc_reconnecting else R.string.svc_searching, name) to (st.error ?: getString(R.string.svc_retrying))
+            else -> "SysBridge" to getString(R.string.state_paused)
         }
         return Notification.Builder(this, SysBridgeApp.CH_LINK)
             .setSmallIcon(R.drawable.ic_link)

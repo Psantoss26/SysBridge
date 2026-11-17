@@ -216,8 +216,8 @@ object Link {
             "metrics" -> _metrics.value = msg
             "media_state" -> _media.value = com.psantoss26.sysbridge.core.MediaState.parse(msg, android.os.SystemClock.elapsedRealtime())
             "macros" -> _macros.value = com.psantoss26.sysbridge.core.Macro.parseList(msg)
-            "ring" -> withContext(Dispatchers.Main) { Ringer.start(ctx, prefs.server?.name ?: "El PC") }
-            "share" -> withContext(Dispatchers.IO) { Received.handle(ctx, msg, prefs.server?.name ?: "el PC") }
+            "ring" -> withContext(Dispatchers.Main) { Ringer.start(ctx, prefs.server?.name ?: ctx.getString(R.string.pc_default_name)) }
+            "share" -> withContext(Dispatchers.IO) { Received.handle(ctx, msg, prefs.server?.name ?: ctx.getString(R.string.the_pc)) }
             "file_offer" -> Transfers.receive(ctx, msg)
             "file_reject" -> Transfers.onReject(msg.str("id"), msg.str("error"))
             "permissions" -> _state.update { st ->
