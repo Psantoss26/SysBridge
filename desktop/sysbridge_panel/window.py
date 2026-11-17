@@ -1,0 +1,315 @@
+"""Ventana del panel: el móvil elegido, sus acciones y los envíos de archivos."""
+
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+
+from . import model
+from .client import AgentClient, FileSender
+
+CSS = """
+.sb-phone {
+    border-radius: 36px;
+    border: 2px solid alpha(currentColor, 0.15);
+    background: alpha(currentColor, 0.04);
+    padding: 28px 20px;
+}
+.sb-battery {
+    font-size: 44px;
+    font-weight: 800;
+    font-feature-settings: "tnum";
+}
+.sb-drop {
+    border-radius: 24px;
+    border: 2px dashed @accent_color;
+    background: alpha(@accent_bg_color, 0.12);
+}
+"""
+
+
+class TransferRow(Adw.ActionRow):
+    """Un archivo que se está enviando, con su progreso y un botón para cancelarlo."""
+
+    def __init__(self, name: str, on_finished):
+        super().__init__(title=GLib.markup_escape_text(name), subtitle="Esperando al móvil…")
+        self.name = name
+        self._sender: FileSender | None = None
+        self._on_finished = on_finished
+        self.add_prefix(Gtk.Image(icon_name="document-send-symbolic"))
+        self._bar = Gtk.ProgressBar(valign=Gtk.Align.CENTER, hexpand=False, width_request=72)
+        self.add_suffix(self._bar)
+        self._cancel = Gtk.Button(icon_name="process-stop-symbolic", valign=Gtk.Align.CENTER,
+                                  tooltip_text="Cancelar", css_classes=["flat", "circular"])
+        self._cancel.connect("clicked", lambda *_: self._sender and self._sender.cancel())
+        self.add_suffix(self._cancel)
+
+    def attach(self, sender: FileSender) -> None:
+        self._sender = sender
+
+    def progress(self, sent: int, size: int) -> None:
+        if size > 0:
+            self._bar.set_fraction(min(1.0, sent / size))
+            self.set_subtitle(f"{min(100, sent * 100 // size)} %")
+
+    def done(self, error: str | None) -> None:
+        self._on_finished(self, error)
+
+
+class PanelWindow(Adw.ApplicationWindow):
+    def __init__(self, app: Adw.Application):
+        super().__init__(application=app, title="SysBridge", default_width=400, default_height=780,
+                         width_request=340, height_request=480)
+        provider = Gtk.CssProvider()
+        provider.load_from_string(CSS)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self._status: dict | None = None
+        self._device_id: str | None = None
+        self._devices: list[dict] = []
+        self._transfers = 0
+
+        self._toasts = Adw.ToastOverlay()
+        view = Adw.ToolbarView()
+        header = Adw.HeaderBar()
+        self._picker = Gtk.DropDown(visible=False, tooltip_text="Móvil")
+        self._picker.connect("notify::selected", self._on_pick)
+        header.set_title_widget(Adw.WindowTitle(title="SysBridge"))
+        header.pack_start(self._picker)
+        menu = Gio.Menu()
+        menu.append("Preferencias de SysBridge", "app.preferences")
+        menu.append("Acerca de SysBridge", "app.about")
+        header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu, tooltip_text="Menú"))
+        view.add_top_bar(header)
+
+        self._banner = Adw.Banner()
+        view.add_top_bar(self._banner)
+
+        self._stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self._stack.add_named(self._empty_page(), "empty")
+        self._stack.add_named(self._phone_page(), "phone")
+        self._drop_overlay = Gtk.Overlay(child=self._stack)
+        self._drop_hint = Adw.StatusPage(icon_name="document-send-symbolic", title="Suelta para enviar al móvil",
+                                         css_classes=["sb-drop"], visible=False, margin_start=12, margin_end=12,
+                                         margin_top=12, margin_bottom=12)
+        self._drop_hint.set_can_target(False)
+        self._drop_overlay.add_overlay(self._drop_hint)
+        view.set_content(self._drop_overlay)
+        self._toasts.set_child(view)
+        self.set_content(self._toasts)
+        self._setup_drop()
+
+        self._client = AgentClient(self._on_message, self._on_connected, self._on_disconnected)
+        self._client.start()
+        self.connect("close-request", self._on_close)
+        self._render()
+
+    # --- páginas ---
+
+    def _empty_page(self) -> Gtk.Widget:
+        self._empty = Adw.StatusPage(icon_name="phone-symbolic")
+        return self._empty
+
+    def _phone_page(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24, margin_top=12, margin_bottom=24,
+                      margin_start=12, margin_end=12)
+
+        phone = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, css_classes=["sb-phone"],
+                        halign=Gtk.Align.CENTER, width_request=240)
+        phone.append(Gtk.Image(icon_name="phone-symbolic", pixel_size=48, css_classes=["dim-label"],
+                               margin_bottom=8))
+        self._name = Gtk.Label(css_classes=["title-2"], wrap=True, justify=Gtk.Justification.CENTER)
+        phone.append(self._name)
+        self._battery = Gtk.Label(css_classes=["sb-battery"])
+        phone.append(self._battery)
+        self._details = Gtk.Label(css_classes=["dim-label"], wrap=True, justify=Gtk.Justification.CENTER)
+        phone.append(self._details)
+        box.append(phone)
+
+        actions = Adw.PreferencesGroup(title="Acciones")
+        self._ring = self._action_row(actions, "Hacer sonar el móvil", "Aunque esté en silencio",
+                                      "audio-volume-high-symbolic", self._do_ring)
+        self._clip = self._action_row(actions, "Enviar el portapapeles", "Un enlace se abre en el móvil; el texto se copia",
+                                      "edit-paste-symbolic", self._do_clipboard)
+        self._files = self._action_row(actions, "Enviar archivos…", "También puedes arrastrarlos a esta ventana",
+                                       "document-send-symbolic", self._do_files)
+        self._screen = Adw.ActionRow(title="Ver y controlar la pantalla",
+                                     subtitle="Llegará con la próxima versión de la app del móvil",
+                                     sensitive=False)
+        self._screen.add_prefix(Gtk.Image(icon_name="video-display-symbolic"))
+        actions.add(self._screen)
+        box.append(actions)
+
+        self._transfer_group = Adw.PreferencesGroup(title="Enviando", visible=False)
+        box.append(self._transfer_group)
+
+        clamp = Adw.Clamp(maximum_size=520, child=box)
+        return Gtk.ScrolledWindow(child=clamp, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+
+    def _action_row(self, group, title, subtitle, icon, callback) -> Adw.ActionRow:
+        row = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
+        row.add_prefix(Gtk.Image(icon_name=icon))
+        row.add_suffix(Gtk.Image(icon_name="go-next-symbolic", css_classes=["dim-label"]))
+        row.connect("activated", lambda *_: callback())
+        group.add(row)
+        return row
+
+    # --- estado ---
+
+    def _on_connected(self):
+        self._render()
+
+    def _on_disconnected(self):
+        self._status = None
+        self._render()
+
+    def _on_message(self, msg: dict):
+        t = msg.get("type")
+        if t == "status":
+            self._status = msg
+            self._render()
+        elif t == "share_result" and not msg.get("ok"):
+            self.toast(model.SHARE_ERRORS.get(msg.get("error"), "No se pudo enviar al móvil"))
+        elif t == "ring_result" and not msg.get("ok"):
+            self.toast("El móvil no está conectado")
+
+    def _current(self) -> dict | None:
+        return model.pick_device(self._devices, self._device_id)
+
+    def _render(self):
+        service = self._client.connected
+        self._devices = (self._status or {}).get("devices", []) if service else []
+        dev = self._current()
+        self._device_id = dev.get("id") if dev else None
+
+        self._banner.set_revealed(not service or (dev is not None and not dev.get("connected")))
+        if not service:
+            self._banner.set_title("El servicio sysbridged no está activo")
+        elif dev is not None and not dev.get("connected"):
+            self._banner.set_title("El móvil no está conectado: abre la app SysBridge en él")
+
+        self._sync_picker()
+        if not service:
+            self._empty.set_title("Sin servicio")
+            self._empty.set_description("Arráncalo con <tt>sudo systemctl start sysbridged</tt>")
+            self._stack.set_visible_child_name("empty")
+            return
+        if dev is None:
+            self._empty.set_title("Ningún móvil emparejado")
+            self._empty.set_description("Empareja uno desde Ajustes rápidos → Móviles → Emparejar un móvil")
+            self._stack.set_visible_child_name("empty")
+            return
+
+        self._stack.set_visible_child_name("phone")
+        connected = bool(dev.get("connected"))
+        caps = set(dev.get("capabilities") or [])
+        perms = dev.get("permissions") or {}
+        self._name.set_label(dev.get("name") or "Móvil")
+        self._battery.set_label(model.battery_text(dev.get("phone") or {}) if connected else "—")
+        self._details.set_label(model.phone_details(dev))
+        self._ring.set_sensitive(connected)
+        self._clip.set_sensitive(connected and "share" in caps)
+        self._files.set_sensitive(connected and "files" in caps and perms.get("files", True))
+
+    def _sync_picker(self):
+        names = [d.get("name") or "Móvil" for d in self._devices]
+        self._syncing = True
+        try:
+            current = [self._picker.get_model().get_string(i)
+                       for i in range(self._picker.get_model().get_n_items())] if self._picker.get_model() else []
+            if current != names:
+                self._picker.set_model(Gtk.StringList.new(names))
+            ids = [d.get("id") for d in self._devices]
+            if self._device_id in ids:
+                self._picker.set_selected(ids.index(self._device_id))
+            self._picker.set_visible(len(self._devices) > 1)
+        finally:
+            self._syncing = False
+
+    def _on_pick(self, *_):
+        if getattr(self, "_syncing", False):
+            return
+        i = self._picker.get_selected()
+        if 0 <= i < len(self._devices):
+            self._device_id = self._devices[i].get("id")
+            self._render()
+
+    def toast(self, text: str):
+        self._toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text)))
+
+    # --- acciones ---
+
+    def _do_ring(self):
+        if self._client.send({"type": "ring", "device_id": self._device_id}):
+            self.toast("Haciendo sonar el móvil")
+
+    def _do_clipboard(self):
+        self.get_clipboard().read_text_async(None, self._clipboard_read)
+
+    def _clipboard_read(self, clipboard, result):
+        try:
+            text = clipboard.read_text_finish(result)
+        except GLib.Error:
+            text = None
+        msg = model.share_payload(text or "")
+        if msg is None:
+            self.toast("El portapapeles está vacío o es demasiado largo")
+            return
+        msg["device_id"] = self._device_id
+        if self._client.send(msg):
+            self.toast("Enlace enviado al móvil" if msg["kind"] == "url" else "Texto enviado al móvil")
+
+    def _do_files(self):
+        dialog = Gtk.FileDialog(title="Enviar al móvil", modal=True)
+        dialog.open_multiple(self, None, self._files_chosen)
+
+    def _files_chosen(self, dialog, result):
+        try:
+            files = dialog.open_multiple_finish(result)
+        except GLib.Error:
+            return  # cancelado
+        self.send_paths([f.get_path() for f in files if f.get_path()])
+
+    def send_paths(self, paths: list[str]):
+        """Envía los archivos de uno en uno, en orden (el servicio también los pone en cola)."""
+        if not paths:
+            return
+        self._transfer_group.set_visible(True)
+        for path in paths:
+            name = GLib.path_get_basename(path)
+            row = TransferRow(name, self._transfer_finished)
+            sender = FileSender(path, self._device_id, row.progress, row.done)
+            row.attach(sender)
+            self._transfer_group.add(row)
+            self._transfers += 1
+            sender.start()
+
+    def _transfer_finished(self, row: TransferRow, error: str | None):
+        self._transfer_group.remove(row)
+        self._transfers -= 1
+        self._transfer_group.set_visible(self._transfers > 0)
+        name = row.name
+        self.toast(f"{name}: enviado" if error is None else f"{name}: {model.file_error(error)}")
+
+    # --- arrastrar y soltar ---
+
+    def _setup_drop(self):
+        target = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        target.connect("enter", self._drop_enter)
+        target.connect("leave", lambda *_: self._drop_hint.set_visible(False))
+        target.connect("drop", self._on_drop)
+        self._drop_overlay.add_controller(target)
+
+    def _drop_enter(self, *_):
+        dev = self._current()
+        ok = bool(dev and dev.get("connected") and "files" in (dev.get("capabilities") or []))
+        self._drop_hint.set_visible(ok)
+        return Gdk.DragAction.COPY if ok else 0
+
+    def _on_drop(self, _target, value, *_):
+        self._drop_hint.set_visible(False)
+        if not self._files.get_sensitive():
+            return False
+        self.send_paths([f.get_path() for f in value.get_files() if f.get_path()])
+        return True
+
+    def _on_close(self, *_):
+        self._client.stop()
+        return False

@@ -30,7 +30,9 @@ paso() { printf '\n\033[1m→ %s\033[0m\n' "$*"; }
 
 paso "Dependencias"
 faltan=()
-for p in python3 python3-psutil python3-cryptography qrencode; do
+# Las de la segunda línea son del panel de escritorio (GTK 4 + libadwaita).
+for p in python3 python3-psutil python3-cryptography qrencode \
+         python3-gi gir1.2-gtk-4.0 gir1.2-adw-1; do
     dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "ok installed" || faltan+=("$p")
 done
 if ((${#faltan[@]})); then
@@ -54,6 +56,14 @@ install -m 0644 "$SRC"/daemon/sysbridge/*.py "$LIB/sysbridge/"
 install -m 0755 "$SRC/daemon/sysbridged" "$LIB/sysbridged"
 install -m 0755 "$SRC/pam/sysbridge-pam-auth" "$LIB/sysbridge-pam-auth"
 install -m 0755 "$SRC/cli/sysbridge" /usr/bin/sysbridge
+install -d -m 0755 "$LIB/panel/sysbridge_panel"
+install -m 0644 "$SRC"/desktop/sysbridge_panel/*.py "$LIB/panel/sysbridge_panel/"
+install -m 0755 "$SRC/desktop/sysbridge-panel" /usr/bin/sysbridge-panel
+install -D -m 0644 "$SRC/desktop/io.github.psantoss26.SysBridge.desktop" \
+    /usr/share/applications/io.github.psantoss26.SysBridge.desktop
+install -D -m 0644 "$SRC/desktop/io.github.psantoss26.SysBridge.svg" \
+    /usr/share/icons/hicolor/scalable/apps/io.github.psantoss26.SysBridge.svg
+gtk-update-icon-cache -q -t /usr/share/icons/hicolor 2>/dev/null || true
 install -d -m 0755 /usr/share/doc/sysbridge
 install -m 0644 "$SRC/README.md" "$SRC/docs/protocolo.md" /usr/share/doc/sysbridge/
 

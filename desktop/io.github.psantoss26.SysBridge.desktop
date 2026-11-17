@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SysBridge
+GenericName=Panel del móvil
+Comment=El móvil Android en el escritorio: estado, archivos y pantalla
+Exec=sysbridge-panel %F
+Icon=io.github.psantoss26.SysBridge
+Terminal=false
+Categories=Utility;GTK;
+Keywords=móvil;android;teléfono;phone;archivos;
+StartupNotify=true
+DBusActivatable=false

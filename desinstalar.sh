@@ -19,7 +19,9 @@ systemctl disable --now sysbridged 2>/dev/null || true
 rm -f /etc/systemd/system/sysbridged.service
 systemctl daemon-reload
 rm -f /etc/avahi/services/sysbridge.service
-rm -rf /usr/lib/sysbridge /usr/share/doc/sysbridge /usr/bin/sysbridge
+rm -rf /usr/lib/sysbridge /usr/share/doc/sysbridge /usr/bin/sysbridge /usr/bin/sysbridge-panel
+rm -f /usr/share/applications/io.github.psantoss26.SysBridge.desktop \
+    /usr/share/icons/hicolor/scalable/apps/io.github.psantoss26.SysBridge.svg
 if command -v ufw >/dev/null; then
     ufw delete allow 52525/tcp >/dev/null 2>&1 || true
 fi

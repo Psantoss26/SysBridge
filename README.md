@@ -18,6 +18,10 @@ Links an Android phone to an Ubuntu/GNOME PC over the local network (or Tailscal
   on or off, the folder for received files and the shortcut for the phone panel.
 - **Files both ways**: share any files from the phone and they land in `~/Descargas`; send files from
   Quick Settings or the CLI and they land in the phone's `Download/SysBridge`. No cloud, no cable.
+- **Desktop panel** (`sysbridge-panel`, or *SysBridge* in the app grid, or Super+Alt+P): a narrow
+  GTK window with the phone's battery and connection, ring it, send it the clipboard, and send files
+  by picking or dragging them onto the window, with progress and cancel. With several phones, a
+  selector at the top. It is where the phone's live screen will appear (see the roadmap).
 - **Unlock with the phone's fingerprint** (optional): the login/unlock screen asks the phone, which
   signs the request with a key that only works after a strong biometric check.
 
@@ -38,6 +42,7 @@ phone for testing the PC side.
 | Service (Python 3, asyncio) | `daemon/` | `/usr/lib/sysbridge/`, unit `sysbridged.service` |
 | PAM helper | `pam/sysbridge-pam-auth` | `/usr/lib/sysbridge/sysbridge-pam-auth` |
 | CLI | `cli/sysbridge` | `/usr/bin/sysbridge` |
+| Desktop panel (Python, GTK 4, libadwaita) | `desktop/` | `/usr/lib/sysbridge/panel/`, `/usr/bin/sysbridge-panel` |
 | GNOME Shell extension (49–51) | `extension/sysbridge@psantoss26/` | `~/.local/share/gnome-shell/extensions/` |
 | mDNS announcement | `system/sysbridge.avahi.service` | `/etc/avahi/services/sysbridge.service` |
 
@@ -158,7 +163,7 @@ Things to know:
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v           # 53 end-to-end tests with a simulated phone
+python3 -m unittest discover -s tests -v           # 61 tests: end-to-end with a simulated phone, and the panel logic
 python3 daemon/sysbridged --owner "$USER" --config /dev/null --dev \
     --state-dir /tmp/sysbridge-state --runtime-dir "$XDG_RUNTIME_DIR/sysbridge-dev" --port 52626
 SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" cli/sysbridge emparejar
@@ -180,7 +185,8 @@ JAVA_HOME=/opt/android-studio/jbr ./gradlew :core:test            # pairs and ta
 JAVA_HOME=/opt/android-studio/jbr ./gradlew :app:assembleDebug :app:lintDebug
 ```
 
-The extension reads `SYSBRIDGE_RUNTIME_DIR` too. Keep the runtime dir path short, because Unix socket
+The extension and the panel read `SYSBRIDGE_RUNTIME_DIR` too. Run the panel from the repo with
+`SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" desktop/sysbridge-panel`. Keep the runtime dir path short, because Unix socket
 paths are limited to 108 bytes.
 
 Don't test the `lock` command in a headless or nested GNOME Shell. Shell sessions started that
@@ -190,16 +196,23 @@ Undo it with
 
 ## Roadmap
 
-1. **PC side** (this repo, done): service, protocol, PAM helper, CLI, extension, tests.
-2. **Android app** (done, not yet tested on a real phone): QR pairing, Keystore keys, foreground
-   service with reconnection and mDNS discovery, live dashboard, command buttons, Quick Settings
-   tiles, share sheet, "find my phone", file transfer both ways.
-3. **Fingerprint unlock**: a `BiometricPrompt` that signs with the unlock key, as a high-priority
-   notification that also works from the phone's lock screen. Then enable it with `--huella`.
-4. **Remote screen**: Sunshine on the PC and Moonlight on the phone, with SysBridge handling Wake-on-LAN
-   and the "start streaming" command.
-5. **Jarvis**: expose metrics and commands to the Jarvis agent, so it can ask the phone to
-   approve actions.
+The full plan is in [docs/superpowers/plans/2026-11-17-hoja-de-ruta.md](docs/superpowers/plans/2026-11-17-hoja-de-ruta.md)
+(in Spanish). In short:
+
+0. **Foundations** (in progress): test the app on a real phone; daemon split by feature and a common
+   data channel (done); extension in Quick Settings with preferences (done); desktop panel (first
+   version done); Android app with navigation, settings and a permissions screen.
+1. **The phone on the PC**: its live screen in the docked panel, controlled with mouse and keyboard
+   (MediaProjection + H.264 over the paired link, and an accessibility service; no ADB).
+2. **Control the PC from the phone**: touchpad and keyboard, full media controls, presenter remote,
+   power off/restart, Wake-on-LAN, macros.
+3. **Communication**: clipboard sync, SMS, calls, contacts.
+4. **Files and media**: browse the phone from the PC, recent photos, folders, resume, phone camera as
+   a webcam.
+5. **Automation**: proximity lock, several PCs, Android widgets, history.
+6. **Quality and packaging**: tests, `.deb`, signed release APK.
+
+The Jarvis integration (metrics and approvals for the Jarvis agent) is still a later idea.
 
 ## License
 

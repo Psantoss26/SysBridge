@@ -1,0 +1,14 @@
+#!/usr/bin/python3 -I
+"""Lanzador del panel de SysBridge (instalado en /usr/bin; en el repo funciona igual)."""
+import os
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+for path in ("/usr/lib/sysbridge/panel", here):
+    if os.path.isdir(os.path.join(path, "sysbridge_panel")):
+        sys.path.insert(0, path)
+        break
+
+from sysbridge_panel.app import main  # noqa: E402
+
+sys.exit(main())
