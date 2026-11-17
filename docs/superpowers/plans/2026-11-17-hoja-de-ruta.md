@@ -262,3 +262,27 @@ daemons de la versión anterior.
 ## Al aprobar
 Guardar esta hoja de ruta en `docs/superpowers/plans/2026-11-17-hoja-de-ruta.md`, escribir la spec de la
 Fase 0 y empezar por el punto 1 (prueba en móvil real) o, si ya lo has probado, por la división del daemon.
+
+---
+
+## Estado al cerrar la hoja de ruta (2026-11-17, versión 0.9.0)
+
+Las seis fases están hechas; cada una tiene su spec en `docs/superpowers/specs/` con cómo se probó.
+`Plan-implementacion-Ubuntu-Android.md` (el plan anterior) se ha borrado: esta hoja de ruta lo sustituye.
+
+| Fase | Spec |
+|---|---|
+| 0 · Cimientos | `2026-11-17-fase0-cimientos.md` |
+| 1 · Espejo | `2026-11-17-espejo-design.md` |
+| 2 · Control del PC | `2026-11-17-control-pc-design.md` |
+| 3 · Comunicación | `2026-11-17-comunicacion-design.md` |
+| 4 · Archivos y multimedia | `2026-11-17-archivos-multimedia-design.md` |
+| 5 · Automatización | `2026-11-17-automatizacion-design.md` |
+| 6 · Calidad y distribución | `2026-11-17-calidad-distribucion-design.md` |
+
+Queda fuera, a propósito o por falta de móvil:
+- **Fase 0, punto 1: probar en un móvil real.** Es lo primero que hay que hacer; todo lo de Android
+  está compilado, con lint y capturas, pero sin ejecutar en un dispositivo.
+- Llamadas (colgar, silenciar, historial): solo se hizo reanudar la música tras una llamada.
+- Audio del móvil con la pantalla, MMS, reanudar transferencias, elegir carpeta de destino en el móvil,
+  última posición al buscar el móvil.

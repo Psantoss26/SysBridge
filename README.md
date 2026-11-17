@@ -80,6 +80,25 @@ The wire protocol is in [docs/protocolo.md](docs/protocolo.md).
 
 ## Install
 
+As a package (Ubuntu 25.10+ / GNOME 49+):
+
+```bash
+packaging/construir-deb.sh
+```
+
+```bash
+sudo apt install ./dist/sysbridge_0.9.0_all.deb
+```
+
+The package sets you (the user running `sudo`) as the PC's owner, starts `sysbridged` and installs
+the extension for everyone; turn it on with `gnome-extensions enable sysbridge@psantoss26` after
+logging in again. Fingerprint unlock and the virtual webcam are not set up by the package: use the
+two `instalar.sh` options below, or add the PAM line by hand. For *Enviar al móvil* in Nautilus,
+link `/usr/share/sysbridge/nautilus-enviar-al-movil` into `~/.local/share/nautilus/scripts/`.
+`sudo apt purge sysbridge` also deletes the PC identity and pairings.
+
+From the source tree:
+
 ```bash
 ./instalar.sh
 ```
@@ -301,6 +320,22 @@ The extension and the panel read `SYSBRIDGE_RUNTIME_DIR` too. Run the panel from
 `SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" desktop/sysbridge-panel`. Keep the runtime dir path short, because Unix socket
 paths are limited to 108 bytes.
 
+Release builds:
+
+```bash
+tools/crear-clave-apk.sh                     # once: signing key + android/keystore.properties (never committed)
+cd android && ./gradlew :app:assembleRelease # app/build/outputs/apk/release/app-release.apk, shrunk with R8
+packaging/construir-deb.sh                   # dist/sysbridge_<version>_all.deb, no sudo needed
+```
+
+Keep a copy of the signing key: without it, a new APK can't be installed over the old one. In CI the
+key can come from `SYSBRIDGE_KEYSTORE`, `SYSBRIDGE_KEYSTORE_PASSWORD`, `SYSBRIDGE_KEY_ALIAS` and
+`SYSBRIDGE_KEY_PASSWORD`; without a key the release APK is left unsigned.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the Python tests, the gjs test, the Android build,
+lint, unit and screenshot tests, and builds the `.deb`, on every push to `main` and every pull
+request. The APK, screenshots and `.deb` are kept as artifacts.
+
 `tools/probar-extension/probar.sh` runs the extension, its preferences and the panel in a headless
 nested GNOME Shell with a dev daemon and two simulated phones, and leaves screenshots. It keeps its
 own dconf, data and runtime dir, so it does not touch your session's settings or extensions.
@@ -315,22 +350,13 @@ Undo it with
 The full plan is in [docs/superpowers/plans/2026-11-17-hoja-de-ruta.md](docs/superpowers/plans/2026-11-17-hoja-de-ruta.md)
 (in Spanish). In short:
 
-0. **Foundations** (in progress): test the app on a real phone; daemon split by feature and a common
-   data channel (done); extension in Quick Settings with preferences (done); desktop panel (first
-   version done); Android app with navigation, settings and a permissions screen.
-1. **The phone on the PC** (built; waiting for a test on a real phone): its live screen in the docked
-   panel, controlled with mouse and keyboard (MediaProjection + H.264 over the paired link, and an
-   accessibility service; no ADB). Next: the phone's audio.
-2. **Control the PC from the phone** (built; waiting for a test on a real phone): touchpad and
-   keyboard, full media controls, presenter remote, power off/restart, Wake-on-LAN, macros, closing
-   processes.
-3. **Communication** (built; waiting for a test on a real phone): clipboard sync, SMS in the panel,
-   music resumes after a call, contacts. MMS (pictures) are next.
-4. **Files and media** (built; waiting for a test on a real phone): browse the phone from the PC,
-   recent photos, folders, Nautilus, phone camera as a webcam. Resuming cut transfers is next.
-5. **Automation** (built; waiting for a test on a real phone): proximity lock, Do Not Disturb sync,
-   several PCs, widget, tiles and shortcuts, activity log, flashlight when ringing, more CLI.
-6. **Quality and packaging**: tests, `.deb`, signed release APK.
+All six phases are built (see [CHANGELOG.md](CHANGELOG.md)). What is left:
+
+- **Test the app on a real phone.** Nothing on the Android side has run on a device yet: screen and
+  camera sharing, accessibility control, SMS, files, widget, tiles, Do Not Disturb, reconnection
+  with the screen off and Doze. Expect fixes from this.
+- **Next features**: the phone's audio with its screen, MMS (pictures), resuming cut transfers,
+  choosing the destination folder on the phone.
 
 The Jarvis integration (metrics and approvals for the Jarvis agent) is still a later idea.
 
