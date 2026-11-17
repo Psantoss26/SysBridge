@@ -37,12 +37,17 @@ export XDG_DATA_DIRS="$D/sys:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" SB_C
 mkdir -p "$XDG_RUNTIME_DIR/sbn-rt" && chmod 700 "$XDG_RUNTIME_DIR/sbn-rt"
 export XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR/sbn-rt"
 # El bus se arranca después de cambiar XDG_*: así dconf-service escribe en $D/config y no en el tuyo.
-timeout 75 dbus-run-session -- bash -c '
+timeout ${SB_TIEMPO:-75} dbus-run-session -- bash -c '
 gsettings set org.gnome.shell disable-user-extensions false
 gsettings set org.gnome.shell enabled-extensions "[\"sysbridge@psantoss26\", \"capturas@sysbridge\"]"
 gsettings set org.gnome.shell welcome-dialog-last-shown-version "999"
 gsettings set org.gnome.desktop.interface color-scheme "${SB_TEMA:-prefer-dark}"
 gsettings --schemadir "$SB_REPO/extension/sysbridge@psantoss26/schemas" set org.gnome.shell.extensions.sysbridge clipboard-sync true
+if [ -n "$SB_FASE5" ]; then
+    for kv in "proximity-lock true" "proximity-delay 10" "sync-dnd true"; do
+        gsettings --schemadir "$SB_REPO/extension/sysbridge@psantoss26/schemas" set org.gnome.shell.extensions.sysbridge $kv
+    done
+fi
 exec gnome-shell --headless --virtual-monitor 1366x900 --no-x11 --wayland-display sbn-wl' > "$D/shell.log" 2>&1 || true
 grep -E "SBTEST|JS ERROR" "$D/shell.log" || true
 echo "capturas en $D/capturas"

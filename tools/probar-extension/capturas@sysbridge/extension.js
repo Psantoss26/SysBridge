@@ -47,6 +47,25 @@ export default class Test extends Extension {
         const sbEarly = Main.extensionManager.lookup('sysbridge@psantoss26')?.stateObj;
         if (sbEarly?._power)
             sbEarly._power.run = action => log(`SBTEST power ejecutaría ${action}`);
+        if (GLib.getenv('SB_FASE5')) {
+            // Nunca bloquear de verdad: el Shell anidado está enganchado a la sesión real de logind.
+            Main.screenShield.lock = () => log('SBTEST bloquearía la sesión');
+            const banners = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
+            await wait(9000);
+            log(`SBTEST avisos emergentes con el móvil en no molestar: ${banners.get_boolean('show-banners')}`);
+            banners.set_boolean('show-banners', true);
+            log('SBTEST avisos encendidos en el PC');
+            const sb5 = Main.extensionManager.lookup('sysbridge@psantoss26')?.stateObj;
+            for (let i = 0; i < 7; i++) {
+                await wait(2000);
+                const p = sb5?._proximity;
+                log(`SBTEST prox wasOnline=${p?._wasOnline} wait=${p?._wait} countdown=${p?._countdown} devs=${JSON.stringify((sb5?.status?.devices ?? []).map(d => d.connected))} lock=${sb5?.settings.get_boolean('proximity-lock')}`);
+            }
+            await shot('14-proximidad');
+            await wait(10000);
+            log('SBTEST done');
+            return;
+        }
         if (GLib.getenv('SB_ARCHIVOS')) {
             await wait(6000);
             Main.overview.hide();

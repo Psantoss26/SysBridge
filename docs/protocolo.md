@@ -75,7 +75,7 @@ Phone → PC
 | `ping` | `t` | reply `pong` with the same `t` |
 | `subscribe` / `unsubscribe` | `topics: ["metrics", "media"]` | metrics every 2 s while subscribed; `media_state` whenever what is playing changes |
 | `pc_input` | `kind`, … | the phone as mouse and keyboard; no reply; see *Mouse and keyboard* |
-| `phone_state` | `battery` (0-100), `charging`, `network`, `wifi` | shown in the top bar |
+| `phone_state` | `battery` (0-100), `charging`, `network`, `wifi`, and optionally `storage_free`/`storage_total` (bytes), `battery_temp` (°C), `signal` (0-4), `dnd` | shown in the top bar and the preferences; unknown fields or wrong types are dropped |
 | `command` | `id`, `action`, `args` | reply `command_result` `{id, ok, error?, data?}`; see dedup below |
 | `unlock_response` | `id`, `signature` or `denied: true` | see below |
 | `unpair` | | the PC forgets the phone and closes |
@@ -143,6 +143,7 @@ PC → phone
 | `notification_action` | `key`, `action` (the `index`), `reply?` | run that action of the notification; `reply` (≤ 4000 chars) only for actions with `reply: true` |
 | `notification_dismiss` | `key` | the user closed it on the PC: cancel it on the phone |
 | `media_state` | `players: [{id, name}]`, `active: {player, title, artist, album, art?, length, position, playing, can_seek, can_next, can_prev} \| null` | to phones subscribed to `media` with the `media` permission; `art` is a JPEG in base64 (≤ 128 KiB of text); times in µs |
+| `dnd` | `on` | the PC's Do Not Disturb changed (sent to phones that declared `dnd`, if the extension has it synced); the phone applies it only if its own switch is on |
 | `macros` | `macros: [{id, name, icon, confirm}]` | after `welcome` and whenever the list changes; empty without the `macros` permission. The commands themselves never leave the PC |
 | `file_offer` | `id`, `name`, `size`, `mime`, `token` | the PC wants to send a file; see *File transfers* |
 | `file_accept` | `id`, `token` | the PC takes the file the phone offered; see *File transfers* |
@@ -383,7 +384,7 @@ Agent → daemon: `status`, `pair_start` (reply `pairing {uri, qr_png (base64), 
 `set_permission {device_id, permission, allowed}` (reply `permission_result {ok}`),
 `rename_device {device_id, name}` (reply `rename_result {ok}`; 1–64 printable characters, the name
 the PC shows for that phone),
-`phone_request {rid, device_id?, method, params}` (reply `phone_response`, see *Requests to the
+`dnd {on}` (extension only: the PC's Do Not Disturb changed), `phone_request {rid, device_id?, method, params}` (reply `phone_response`, see *Requests to the
 phone*), `clipboard {text}` (extension only),
 `media_state {players, active}` (extension only; sent while the daemon asked for it with
 `media_watch {on: true}`), `macros {macros: [{id, name, icon, confirm}]}` (extension only),

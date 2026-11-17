@@ -6,7 +6,21 @@ from .feature import Feature
 
 log = logging.getLogger("sysbridged")
 
-PHONE_STATE_FIELDS = ("battery", "charging", "network", "wifi")
+# campo → tipos admitidos (lo demás se descarta)
+PHONE_STATE_FIELDS = {
+    "battery": int, "charging": bool, "network": str, "wifi": str,
+    "storage_free": int, "storage_total": int, "battery_temp": (int, float), "signal": int, "dnd": bool,
+}
+
+
+def clean_phone_state(msg: dict) -> dict:
+    out = {}
+    for k, types in PHONE_STATE_FIELDS.items():
+        v = msg.get(k)
+        if v is None or (isinstance(v, bool) and types is not bool) or not isinstance(v, types):
+            continue
+        out[k] = v[:64] if isinstance(v, str) else v
+    return out
 
 
 class PhoneStatus(Feature):
@@ -23,7 +37,7 @@ class PhoneStatus(Feature):
         self.seen.pop(device_id, None)
 
     async def phone_state(self, sess, msg: dict) -> None:
-        sess.phone_state = {k: msg[k] for k in PHONE_STATE_FIELDS if k in msg}
+        sess.phone_state = clean_phone_state(msg)
         await self.daemon.broadcast_status()
         await self.alerts(sess)
 

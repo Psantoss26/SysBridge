@@ -11,7 +11,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 
 import {SysBridgeClient} from './lib/client.js';
 import {loadMacros, macrosFile, saveMacros} from './lib/macros.js';
-import {PERMISSIONS, deviceSummary} from './lib/util.js';
+import {PERMISSIONS, deviceSummary, phoneDetails} from './lib/util.js';
 
 // --- un móvil emparejado ---------------------------------------------------------
 
@@ -81,7 +81,8 @@ class DeviceGroup {
             // No se pisa lo que el usuario está escribiendo.
             if (!this._name.has_focus || this._name.text === '')
                 this._name.text = name;
-            this._state.subtitle = deviceSummary(d);
+            const extra = d.connected ? phoneDetails(d.phone) : '';
+            this._state.subtitle = extra ? `${deviceSummary(d)} · ${extra}` : deviceSummary(d);
             this._model.subtitle = [d.model, d.os].filter(Boolean).join(' · ') || 'Desconocido';
             this._unlockIcon.icon_name = d.unlock_capable ? 'emblem-ok-symbolic' : 'window-close-symbolic';
             this._unlock.subtitle = d.unlock_capable
@@ -543,6 +544,28 @@ export default class SysBridgePreferences extends ExtensionPreferences {
         this._settings.bind('show-battery', battery, 'active', Gio.SettingsBindFlags.DEFAULT);
         bar.add(battery);
         page.add(bar);
+
+        const auto = new Adw.PreferencesGroup({title: 'Automático'});
+        const prox = new Adw.SwitchRow({
+            title: 'Bloquear al alejarte con el móvil',
+            subtitle: 'Si el móvil se desconecta y no vuelve, el PC avisa y se bloquea a los 10 s (salvo que lo canceles). Nunca desbloquea.',
+        });
+        this._settings.bind('proximity-lock', prox, 'active', Gio.SettingsBindFlags.DEFAULT);
+        auto.add(prox);
+        const delay = new Adw.SpinRow({
+            title: 'Segundos sin el móvil antes de avisar',
+            adjustment: new Gtk.Adjustment({lower: 10, upper: 600, step_increment: 10, page_increment: 60}),
+        });
+        this._settings.bind('proximity-delay', delay, 'value', Gio.SettingsBindFlags.DEFAULT);
+        prox.bind_property('active', delay, 'sensitive', GObject.BindingFlags.SYNC_CREATE);
+        auto.add(delay);
+        const dnd = new Adw.SwitchRow({
+            title: 'No molestar a la vez',
+            subtitle: 'El No molestar del móvil apaga los avisos emergentes del PC, y al revés (si el móvil lo permite en Ajustes)',
+        });
+        this._settings.bind('sync-dnd', dnd, 'active', Gio.SettingsBindFlags.DEFAULT);
+        auto.add(dnd);
+        page.add(auto);
 
         const clip = new Adw.PreferencesGroup({title: 'Portapapeles'});
         const clipSync = new Adw.SwitchRow({

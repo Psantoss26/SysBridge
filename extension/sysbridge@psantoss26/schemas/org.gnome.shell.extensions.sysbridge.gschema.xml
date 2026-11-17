@@ -31,6 +31,19 @@
       <summary>Portapapeles automático al móvil</summary>
       <description>Lo que se copia en el PC aparece en el portapapeles del móvil (salvo lo que los gestores de contraseñas marcan como secreto).</description>
     </key>
+    <key name="proximity-lock" type="b">
+      <default>false</default>
+      <summary>Bloquear el PC al alejarse con el móvil</summary>
+    </key>
+    <key name="proximity-delay" type="i">
+      <range min="10" max="600"/>
+      <default>30</default>
+      <summary>Segundos sin el móvil antes de avisar y bloquear</summary>
+    </key>
+    <key name="sync-dnd" type="b">
+      <default>false</default>
+      <summary>No molestar a la vez en el PC y en el móvil</summary>
+    </key>
     <key name="dock-panel" type="b">
       <default>true</default>
       <summary>Acoplar el panel al borde derecho</summary>

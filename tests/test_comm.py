@@ -132,6 +132,30 @@ class CommTest(ControlTest):
         cli.writer.close()
 
 
+class PhoneStateTest(CommTest):
+    async def test_extended_state_and_dnd(self):
+        phone = await self.paired_phone(capabilities=("ring", "dnd"))
+        old = await self.paired_phone()
+        cli = await Agent.open(self.runtime)
+        await phone.send({"type": "phone_state", "battery": 50, "charging": True, "storage_free": 10_000,
+                          "storage_total": 64_000, "battery_temp": 31.5, "signal": 3, "dnd": True,
+                          "raro": "x", "network": "w" * 100, "signal_text": 4})
+        # El primer status es el de al conectar: se espera al que ya trae el estado nuevo.
+        while True:
+            st = await cli.wait("status")
+            dev = next(d for d in st["devices"] if d["id"] == phone.state["device_id"])
+            if dev["phone"]:
+                break
+        self.assertEqual(dev["phone"], {"battery": 50, "charging": True, "network": "w" * 64, "storage_free": 10_000,
+                                        "storage_total": 64_000, "battery_temp": 31.5, "signal": 3, "dnd": True})
+        ext = await self.extension()
+        await ext.send({"type": "dnd", "on": True})
+        self.assertEqual(await phone.wait_event("dnd"), {"type": "dnd", "on": True})
+        await asyncio.sleep(0.2)
+        self.assertTrue(all(e["type"] != "dnd" for e in list(old.events._queue)))
+        cli.writer.close()
+
+
 class CleanParamsTest(unittest.TestCase):
     def test_clean_params(self):
         self.assertEqual(clean_params("sms_threads", None), {"limit": 50})
@@ -155,6 +179,7 @@ class CleanParamsTest(unittest.TestCase):
 def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(CommTest(n) for n in loader.getTestCaseNames(CommTest) if n in CommTest.__dict__)
+    suite.addTests(PhoneStateTest(n) for n in loader.getTestCaseNames(PhoneStateTest) if n in PhoneStateTest.__dict__)
     suite.addTests(loader.loadTestsFromTestCase(CleanParamsTest))
     return suite
 

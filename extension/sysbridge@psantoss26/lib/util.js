@@ -40,6 +40,20 @@ export function deviceSummary(d) {
     return batteryText(d.phone) || 'Conectado';
 }
 
+// Detalles del móvil conectado para las preferencias: almacenamiento, temperatura, cobertura, No molestar.
+export function phoneDetails(phone) {
+    const parts = [];
+    if (typeof phone?.storage_free === 'number' && typeof phone?.storage_total === 'number' && phone.storage_total > 0)
+        parts.push(`${(phone.storage_free / 1e9).toFixed(1)} GB libres de ${(phone.storage_total / 1e9).toFixed(0)} GB`);
+    if (typeof phone?.battery_temp === 'number')
+        parts.push(`batería a ${phone.battery_temp.toFixed(0)} °C`);
+    if (typeof phone?.signal === 'number')
+        parts.push(`cobertura ${phone.signal}/4`);
+    if (phone?.dnd === true)
+        parts.push('en No molestar');
+    return parts.join(' · ');
+}
+
 export function ago(ts) {
     if (!ts)
         return 'nunca';

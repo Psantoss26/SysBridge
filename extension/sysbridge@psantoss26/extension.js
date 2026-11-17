@@ -18,6 +18,8 @@ import {PanelDock} from './lib/dock.js';
 import {VirtualInput} from './lib/input.js';
 import {MacroRunner} from './lib/macros.js';
 import {ClipboardSync} from './lib/clipboard.js';
+import {DndSync} from './lib/dnd.js';
+import {ProximityLock} from './lib/proximity.js';
 import {MediaWatcher} from './lib/media.js';
 import {PowerScheduler} from './lib/power.js';
 import {SysBridgeIndicator} from './lib/quickSettings.js';
@@ -60,6 +62,7 @@ export default class SysBridgeExtension extends Extension {
             },
             onDisconnected: () => {
                 this.serviceUp = false;
+                this._proximity?.update(false, []);
                 this._input?.release();
                 this._media?.setWatching(false);
                 this.status = null;
@@ -81,6 +84,8 @@ export default class SysBridgeExtension extends Extension {
         this._media = new MediaWatcher(msg => this.client?.send(msg));
         this._macros = new MacroRunner(list => this.client?.send({type: 'macros', macros: list}));
         this._clipboard = new ClipboardSync(this.settings, msg => this.client?.send(msg));
+        this._proximity = new ProximityLock(this.settings);
+        this._dnd = new DndSync(this.settings, msg => this.client?.send(msg));
         Main.wm.addKeybinding('toggle-panel', this.settings, Meta.KeyBindingFlags.NONE,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this.openPanel());
 
@@ -100,7 +105,9 @@ export default class SysBridgeExtension extends Extension {
         this._media.destroy();
         this._macros.destroy();
         this._clipboard.destroy();
-        this._input = this._power = this._media = this._macros = this._clipboard = null;
+        this._proximity.destroy();
+        this._dnd.destroy();
+        this._input = this._power = this._media = this._macros = this._clipboard = this._proximity = this._dnd = null;
         this.settings.disconnect(this._settingsId);
         Main.sessionMode.disconnect(this._sessionId);
         global.display.disconnect(this._focusId);
@@ -272,6 +279,8 @@ export default class SysBridgeExtension extends Extension {
         case 'status':
             this.status = msg;
             this._indicator?.update();
+            this._proximity?.update(true, msg.devices ?? []);
+            this._dnd?.update(msg.devices ?? []);
             break;
         case 'pairing':
             this._dialog?.showPairing(msg);

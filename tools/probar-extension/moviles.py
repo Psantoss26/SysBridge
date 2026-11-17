@@ -153,6 +153,23 @@ async def fase3(d, phone):
     print("FASE3 fin", flush=True)
 
 
+async def fase5(d, phones):
+    """No molestar en los dos sentidos y, al irse los móviles, el bloqueo por proximidad."""
+    while d.extension() is None:
+        await asyncio.sleep(0.2)
+    await asyncio.sleep(6)
+    await phones[0].send({"type": "phone_state", "battery": 70, "charging": False, "dnd": True})
+    print("FASE5 móvil en no molestar", flush=True)
+    try:
+        ev = await phones[0].wait_event("dnd", timeout=10)
+        print("FASE5 dnd desde el PC", ev, flush=True)
+    except asyncio.TimeoutError:
+        print("FASE5 dnd desde el PC NO LLEGÓ", flush=True)
+    for p in phones:
+        await p.close()
+    print("FASE5 móviles desconectados", flush=True)
+
+
 async def main():
     d = Daemon(owner=os.environ["USER"], state_dir=S / "dstate", runtime_dir=runtime, port=52626, bind="127.0.0.1",
                pam_uids={os.getuid()})
@@ -162,7 +179,7 @@ async def main():
     for name, batt in (("Pixel 9", 77), ("Galaxy Tab", 31)):
         uri = d.pairing.start()["uri"]
         # El Pixel comparte pantalla: manda el clip de prueba en bucle a 30 fps.
-        p = FakePhone(quiet=True, capabilities=("ring", "share", "files", "screen", "clipboard", "sms", "contacts", "fs", "gallery", "camera") if name == "Pixel 9"
+        p = FakePhone(quiet=True, capabilities=("ring", "share", "files", "screen", "clipboard", "sms", "contacts", "fs", "gallery", "camera", "dnd") if name == "Pixel 9"
                       else ("ring", "share", "files"))
         await p.pair(uri, name=name)
         await p.login("127.0.0.1")
@@ -175,12 +192,17 @@ async def main():
     phones[0].rpc_handler = sms_demo
     if os.environ.get("SB_FASE2"):
         asyncio.create_task(fase2(d, phones[0]))
+    if os.environ.get("SB_FASE5"):
+        asyncio.create_task(fase5(d, phones))
     if os.environ.get("SB_FASE3"):
         asyncio.create_task(fase3(d, phones[0]))
     print("listo", flush=True)
     while True:
         await asyncio.sleep(15)
         for p in phones:
-            await p.send({"type": "ping", "t": 0})
+            try:
+                await p.send({"type": "ping", "t": 0})
+            except (ConnectionError, OSError, AttributeError):
+                pass  # un móvil que la prueba desconectó a propósito
 
 asyncio.run(main())
