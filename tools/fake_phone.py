@@ -15,6 +15,7 @@ import hashlib
 import json
 import select
 import ssl
+import struct
 import sys
 import urllib.parse
 import uuid
@@ -71,6 +72,15 @@ class FakePhone:
         self._downloads: set[asyncio.Task] = set()
         self._offers: dict[str, asyncio.Future] = {}  # id → file_accept o file_reject del PC
         self.last_offer_id: str | None = None
+        # Pantalla: con `stream_reply` se rechaza con ese error; si no, se abre el canal y se mandan
+        # `stream_packets` [(tipo, flags, bytes)]. Lo que el PC mande por el canal va a `stream_input`.
+        self.stream_reply: str | None = None
+        self.stream_stall = False
+        self.stream_packets: list[tuple[int, int, bytes]] = [
+            (0, 0, json.dumps({"codec": "h264", "width": 720, "height": 1600, "control": True}).encode())]
+        self.stream_input: asyncio.Queue = asyncio.Queue()
+        self.stream_writer = None
+        self._stream_task = None
 
     # claves
     @property
@@ -162,6 +172,31 @@ class FakePhone:
         finally:
             if writer is not None:
                 writer.close()
+
+    async def _stream(self, req):
+        """Abre el canal de pantalla, manda los paquetes preparados y apunta lo que llega del PC."""
+        reader, writer, _ = await self._open([self.host], 64 * 1024)
+        self.stream_writer = writer
+        writer.write((json.dumps({"type": "channel_open", "kind": "stream", "id": req["id"],
+                                  "token": req["token"]}) + "\n").encode())
+        for kind, flags, data in self.stream_packets:
+            self.stream_packet(kind, flags, data)
+        try:
+            await writer.drain()
+            while True:
+                line = await reader.readline()
+                if not line:
+                    break
+                await self.stream_input.put(json.loads(line))
+        except (ConnectionError, OSError, ssl.SSLError, ValueError):
+            pass
+        finally:
+            await self.stream_input.put({"type": "_stream_closed"})
+            writer.close()
+
+    def stream_packet(self, kind: int, flags: int, data: bytes, pts: int = 0):
+        """Manda un paquete por el canal de pantalla abierto."""
+        self.stream_writer.write(struct.pack(">BBQI", kind, flags, pts, len(data)) + data)
 
     async def offer_file(self, name: str, data: bytes, *, bad_hash=False, cut_at: int | None = None,
                          pause_at: int | None = None) -> dict | None:
@@ -281,6 +316,11 @@ class FakePhone:
                     self.log(f"recibido del PC ({msg['kind']}): {msg['content'][:80]}")
                 elif t == "permissions":
                     self.log("permisos:", msg["permissions"])
+                elif t == "stream_request" and "screen" in self.capabilities:
+                    if self.stream_reply:
+                        await self.send({"type": "stream_reject", "id": msg["id"], "error": self.stream_reply})
+                    elif not self.stream_stall:
+                        self._stream_task = asyncio.create_task(self._stream(msg))
                 if t in ("file_accept", "file_reject"):
                     fut = self._offers.get(msg.get("id"))
                     if fut is not None and not fut.done():

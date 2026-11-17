@@ -27,6 +27,7 @@ from .phone import PhoneLink, PhoneSession
 from .protocol import MAX_LINE
 from .share import Share
 from .store import Store
+from .streams import Streams
 from .telemetry import Telemetry
 from .unlock import Unlock
 
@@ -66,8 +67,10 @@ class Daemon:
         self.phone_status = PhoneStatus(self, battery_alerts, battery_low)
         self.unlock = Unlock(self)
         self.files = Transfers(self)
+        self.streams = Streams(self)
         self.features: list[Feature] = [self.pairing, self.telemetry, self.commands, self.share,
-                                        self.notifications, self.phone_status, self.unlock, self.files]
+                                        self.notifications, self.phone_status, self.unlock, self.files,
+                                        self.streams]
 
         # Lo que no es de ninguna función en concreto.
         self.phone_handlers = {"ping": self._phone_ping, "unpair": self._phone_unpair}
@@ -102,7 +105,8 @@ class Daemon:
                                            reuse_address=True)
         self._servers.append(phone)
         for name, handler, mode in (("agent.sock", self.agent_link.handle, 0o666),
-                                    ("pam.sock", self.unlock.handle_pam, 0o666)):
+                                    ("pam.sock", self.unlock.handle_pam, 0o666),
+                                    ("stream.sock", self._handle_stream, 0o666)):
             path = self.runtime_dir / name
             path.unlink(missing_ok=True)
             srv = await asyncio.start_unix_server(handler, path=str(path), limit=MAX_LINE)
@@ -154,6 +158,17 @@ class Daemon:
             await self.files.handle_files_socket(sock)
         except Exception:  # noqa: BLE001
             log.exception("error en files.sock")
+
+    async def _handle_stream(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if peer_uid(writer) not in self.agent_uids:
+            conn = Connection(writer)
+            await conn.send({"type": "stream_error", "error": "forbidden"})
+            conn.close()
+            return
+        try:
+            await self.streams.handle_panel(reader, writer)
+        except Exception:  # noqa: BLE001
+            log.exception("error en stream.sock")
 
     async def close(self) -> None:
         for s in self._servers:

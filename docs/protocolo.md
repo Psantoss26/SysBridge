@@ -7,6 +7,7 @@ Every message has a `type`. Requests that expect a reply carry an `id` (string) 
  phone ──TLS :52525──▶ sysbridged (system service, user `sysbridge`)
                           ├── /run/sysbridge/agent.sock ◀── GNOME extension, `sysbridge` CLI (owner uid only)
                           ├── /run/sysbridge/files.sock ◀── same clients, to send or receive a file (owner uid only)
+                          ├── /run/sysbridge/stream.sock ◀── desktop panel: the phone's live screen (owner uid only)
                           └── /run/sysbridge/pam.sock   ◀── sysbridge-pam-auth (uid 0 only, run by pam_exec)
 ```
 
@@ -51,7 +52,7 @@ After `pair_ok` the phone continues on the same connection with `hello`.
 → {"type":"auth","signature":"<base64 DER ECDSA-SHA256>"}
      signed bytes: "sysbridge-auth-v1\n<server_id>\n<device_id>\n<nonce>"
 ← {"type":"welcome","server":{…static info…},"unlock_enabled":true|false,
-    "capabilities":["permissions","channels","metrics","commands","dedup","ring","share","notifications","unlock","files"],
+    "capabilities":["permissions","channels","metrics","commands","dedup","ring","share","notifications","unlock","files","streams"],
     "permissions":{"power":true,"media":true,"share":true,"find":true,"files":true,"notifications":true}}
    or {"type":"error","code":"unknown_device|bad_signature"} and close
 ```
@@ -153,7 +154,7 @@ and sends, as its first line,
 → {"type":"channel_open","kind":"file","id":"…","token":"…"}
 ```
 
-`kind` says what the connection carries (today only `file`; video streams will use the same door).
+`kind` says what the connection carries: `file` (see *File transfers*) or `stream` (see *Streams*).
 The `id` and the single-use `token` were agreed on the session, and each kind checks its own. A kind
 the PC does not know gets `{"type":"error","code":"unknown_channel"}` and the connection is closed.
 A data connection is never a session: it cannot send `hello`, and it ends with its transfer.
@@ -222,6 +223,65 @@ went away, the phone was forgotten, the daemon stopped). A `file_result` with an
 before the phone has sent everything: the PC keeps reading and discarding for up to 5 s so the phone
 gets it, then closes. If the transfer ends after `file_accept` but before the data connection is
 open, the PC sends `file_reject` with the reason on the session instead.
+
+### Streams (the phone's screen on the PC)
+
+The phone declares `screen` in `hello` if it can share its screen; the PC announces `streams`. The phone
+decides: the app has its own switches for viewing and for control (off by default), and Android asks
+for consent on every MediaProjection session.
+
+```
+← {"type":"stream_request","id":"<16 hex>","kind":"screen","token":"<43 chars>","max_size":1080,"fps":30,"bitrate":6000000}
+→ {"type":"stream_reject","id":"…","error":"denied|disabled|busy|unsupported|failed"}     (instead of opening the channel)
+← {"type":"stream_stop","id":"…"}                    (the panel gave up before the channel was open)
+```
+
+`max_size` is the longer side in pixels (240–2560), `fps` 5–60, `bitrate` 0.5–20 Mbit/s. If accepted,
+the phone opens a data channel within 60 s with `channel_open {kind: "stream", id, token}` and then
+sends binary packets for as long as it lasts:
+
+```
+type u8 | flags u8 | pts_us u64 | len u32 | len bytes      (big-endian, 14-byte header, len ≤ 4 MiB)
+```
+
+| type | content |
+|---|---|
+| 0 `meta` | UTF-8 JSON: `{"codec":"h264","width","height","control":bool,"secure":bool}`. First, and again whenever something changes (rotation, size, the control service turns on or off). From the PC to the panel it can also be `{"error":"…"}` just before closing. |
+| 1 `video` | H.264 Annex-B. `flags` bit 0 = keyframe, bit 1 = codec config (SPS/PPS). |
+| 2 `audio` | reserved (Opus); ignored for now. |
+
+An unknown type or a longer packet closes the channel. In the other direction of the same channel the
+PC sends JSON lines:
+
+```
+{"type":"input","kind":"down|move|up|cancel","x":0..1,"y":0..1}            one finger; normalised to the picture
+{"type":"input","kind":"scroll","x":0..1,"y":0..1,"dx":-1..1,"dy":-1..1}    wheel, as a fraction of the screen
+{"type":"input","kind":"key","key":"back|home|recents|notifications|quick_settings|lock|screenshot|power_dialog|enter|backspace|delete|tab|escape|left|right|up|down"}
+{"type":"input","kind":"text","text":"…"}                                 1–1000 characters
+{"type":"keyframe"}   {"type":"bitrate","bps":500000..20000000}   {"type":"stop"}
+```
+
+When the channel closes (either side), the phone stops capturing and cancels any gesture in progress.
+The PC never decodes the video: it relays packets to the panel. If the panel falls behind (more than
+2 MiB waiting), it drops non-key `video` packets until the next keyframe and asks for one with
+`keyframe`; `meta` and keyframes are never dropped.
+
+## Stream socket (`/run/sysbridge/stream.sock`)
+
+Same access rule as `agent.sock`. One connection is one stream:
+
+```
+→ {"type":"stream_open","device_id":"…"?,"kind":"screen","max_size":1080,"fps":30,"bitrate":6000000}
+← {"type":"stream_waiting"}                       (asked the phone; waiting for someone to accept there)
+← {"type":"stream_started"}                       then the phone's packets, byte for byte, until the end
+   or {"type":"stream_error","error":"…"} and close
+→ input lines as above (the daemon validates them and drops what is not valid)
+```
+
+Errors: `bad_args`, `not_connected`, `ambiguous` (several phones that can share and no `device_id`),
+`unsupported` (the phone did not declare `screen`), `busy` (a stream with that phone is already open),
+`timeout` (the phone did not open the channel in 60 s), `cancelled`, or the phone's `stream_reject`
+error. Closing the connection ends the stream; before `stream_started`, the phone gets `stream_stop`.
 
 ## Agent socket (`/run/sysbridge/agent.sock`)
 
