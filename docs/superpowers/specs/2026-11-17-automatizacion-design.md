@@ -34,3 +34,19 @@ Fecha: 2026-11-17. Pablo pidió «Sí, Fase 5». Lo marcado *(mi decisión)* sal
   `signal` (0–4, red móvil) y `dnd` (bool). El daemon los guarda y los pasa en `status`.
 - Nuevo agente → daemon `dnd {on}` (solo la extensión): el daemon lo manda como `dnd {on}` a los móviles
   que declaran la capacidad `dnd`.
+
+## Estado al terminar (2026-11-17)
+
+| Parte | Cómo se probó |
+|---|---|
+| Daemon | `tests/test_comm.py`: estado ampliado del móvil (tipos validados, campos desconocidos fuera) y No molestar solo a los móviles que lo declaran; la CLI nueva contra el daemon |
+| Extensión | Shell anidado: el No molestar del móvil apaga los avisos del PC y al revés; al irse los móviles, aviso y bloqueo a los 10 s (la función de bloqueo se cambia en la prueba: el Shell anidado está enganchado a la sesión real) |
+| App | Compila, lint sin errores, `PrefsTest` (migración, varios PCs, olvidar uno) y captura de Ajustes con dos PCs. **Sin probar en un móvil**: widget, mosaicos, accesos directos, linterna, No molestar y el cambio de PC con conexión real |
+
+Encontrado al probar: el script de prueba tumbaba el daemon al desconectar los móviles (la extensión
+hacía bien en no bloquear con el servicio caído); el widget leía el estado de la conexión durante la
+composición (lint), ahora lo lee antes.
+
+Decisiones: el móvil habla con un PC cada vez (cambiar es un toque) *(mi decisión: varias conexiones a
+la vez multiplicaría el servicio, las notificaciones y la batería)*; el historial vive solo en el móvil,
+porque lo que importa es saber qué ha hecho el PC con él.

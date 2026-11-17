@@ -20,6 +20,9 @@ Links an Android phone to an Ubuntu/GNOME PC over the local network (or Tailscal
 - **Clipboard sync** (optional): what you copy on the PC lands on the phone's clipboard
   (password-manager secrets are never sent). From the phone, the **Enviar portapapeles** tile or
   Share.
+- **Automation** (optional, off by default): lock the PC when you walk away with the phone (after
+  N seconds without it, a 10 s notice with **Cancelar**; it never unlocks), and Do Not Disturb at the
+  same time on the PC and the phone.
 - **Phone in Quick Settings**: a *Móviles* button with the battery and connection, and a menu to
   ring the phone, send it the clipboard (link or text) or files. The top bar shows the phone icon
   and battery only while a phone is connected. Notices when the phone reaches 80 % and 100 % while
@@ -131,6 +134,10 @@ Uninstall with `./desinstalar.sh`. Add `--purgar` to also delete the PC identity
 - Battery notices are set in `/etc/sysbridge/config.json`: `"battery_alerts": [80, 100]` (charging
   thresholds, `[]` to turn them off) and `"battery_low": 15` (`null` to turn it off). Restart
   `sysbridged` after changing them. Each notice fires once per charge cycle.
+- `sysbridge sms` lists the phone's conversations, `sysbridge sms leer ID` shows one and
+  `sysbridge sms enviar NÚMERO texto…` sends an SMS; `sysbridge archivos [RUTA]` lists a folder of the
+  phone and `sysbridge traer RUTA` brings a file to your downloads; `sysbridge pantalla [mensajes|
+  archivos|webcam]` opens the panel there.
 - Logs: `journalctl -u sysbridged -f`.
 
 ### Phone
@@ -170,10 +177,14 @@ language: Spanish by default, English when the phone is in English.
   notice says so; **Compartir** opens Android's screen-recording prompt. While sharing, an ongoing
   notification has **Detener**. Typing on the PC needs Android 13 or later for keys like Enter and
   arrows; on 11–12, text and Enter/Backspace work in most fields.
-- **Ajustes**: the paired PC (name, user, address, status, fingerprint unlock) and **Olvidar este
-  PC**, which unpairs on both sides and deletes the phone's keys; the permissions the app needs,
-  each with why and whether it is granted (tap to change it); how long and how loud the phone rings
-  when the PC looks for it (5–120 s, 30 by default), with a test button.
+- **Ajustes**: the paired PC (name, user, address, status, fingerprint unlock). **Añadir otro PC**
+  pairs more than one (opening another pairing link works too); with several, tap one to switch (the
+  phone talks to one at a time). **Olvidar este PC** unpairs it on both sides; the phone's keys are
+  only deleted with the last PC. Also: the permissions the app needs, each with why and whether it
+  is granted (tap to change it); **Actividad**, everything the PC has done with the phone (files,
+  links, SMS sent, renames and deletions, screen, camera, unlocks); how long and how loud the phone
+  rings when the PC looks for it (5–120 s, 30 by default), with the flashlight blinking (optional)
+  and a test button.
 - If a permission the connection needs is missing (notifications, running in the background), the
   PC section says so and **Revisar** opens the list.
 - **Ajustes → Archivos, fotos y cámara**: *Archivos del móvil en el PC* (Android asks for "All files
@@ -181,8 +192,13 @@ language: Spanish by default, English when the phone is in English.
   videos; on Android 14 you may allow only some) and *Cámara como webcam del PC* (a notice to accept
   each time, and an ongoing notification with **Detener**). All off by default.
 - **Ajustes → Comunicación**: *Mensajes en el PC* and *Contactos en el PC* (off by default; switching
-  them on asks for Android's SMS or contacts permission) and *Recibir el portapapeles del PC*.
-- Quick Settings tiles: **Bloquear PC**, **Buscar PC** and **Enviar portapapeles** (Android only lets
+  them on asks for Android's SMS or contacts permission), *Recibir el portapapeles del PC* and *No
+  molestar a la vez con el PC* (Android asks for "Do Not Disturb access").
+- Home screen **widget**: the PC, whether it is connected, and buttons to lock, find it, play/pause
+  and send the clipboard. Long-press the app icon for **Ratón y teclado**, **Presentación** and
+  **Archivos**.
+- Quick Settings tiles: **Bloquear PC**, **Buscar PC**, **Reproducir/pausar en el PC**, **Encender el
+  PC** (Wake-on-LAN) and **Enviar portapapeles** (Android only lets
   an app read the clipboard while it is in front, so the tile opens an invisible screen for an
   instant).
 - Share sheet → **Enviar al PC**: a link opens in the PC's browser; other text goes to its clipboard.
@@ -254,7 +270,7 @@ Things to know:
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v           # 89 tests: end-to-end with a simulated phone, streams, control, messages, files, and the panel
+python3 -m unittest discover -s tests -v           # 91 tests: end-to-end with a simulated phone, streams, control, messages, files, CLI, and the panel
 python3 daemon/sysbridged --owner "$USER" --config /dev/null --dev \
     --state-dir /tmp/sysbridge-state --runtime-dir "$XDG_RUNTIME_DIR/sysbridge-dev" --port 52626
 SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" cli/sysbridge emparejar
@@ -312,7 +328,8 @@ The full plan is in [docs/superpowers/plans/2026-11-17-hoja-de-ruta.md](docs/sup
    music resumes after a call, contacts. MMS (pictures) are next.
 4. **Files and media** (built; waiting for a test on a real phone): browse the phone from the PC,
    recent photos, folders, Nautilus, phone camera as a webcam. Resuming cut transfers is next.
-5. **Automation**: proximity lock, several PCs, Android widgets, history.
+5. **Automation** (built; waiting for a test on a real phone): proximity lock, Do Not Disturb sync,
+   several PCs, widget, tiles and shortcuts, activity log, flashlight when ringing, more CLI.
 6. **Quality and packaging**: tests, `.deb`, signed release APK.
 
 The Jarvis integration (metrics and approvals for the Jarvis agent) is still a later idea.

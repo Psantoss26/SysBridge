@@ -9,6 +9,8 @@
 > [specs/2026-11-17-comunicacion-design.md](../specs/2026-11-17-comunicacion-design.md).
 > Fase 4 construida y probada en el PC; falta el móvil real. Ver
 > [specs/2026-11-17-archivos-multimedia-design.md](../specs/2026-11-17-archivos-multimedia-design.md).
+> Fase 5 construida y probada en el PC; falta el móvil real. Ver
+> [specs/2026-11-17-automatizacion-design.md](../specs/2026-11-17-automatizacion-design.md).
 > Detalle, decisiones y lo que queda en
 > [specs/2026-11-17-fase0-cimientos.md](../specs/2026-11-17-fase0-cimientos.md).
 
