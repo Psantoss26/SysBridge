@@ -1,0 +1,23 @@
+Package: sysbridge
+Version: @VERSION@
+Architecture: all
+Maintainer: Pablo Santos <psantoss26@users.noreply.github.com>
+Section: net
+Priority: optional
+Homepage: https://github.com/psantoss26/SysBridge
+Depends: python3 (>= 3.11), python3-psutil, python3-cryptography, qrencode, adduser,
+ python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-graphene-1.0, gir1.2-gstreamer-1.0,
+ gstreamer1.0-plugins-base, gstreamer1.0-plugins-bad, gstreamer1.0-libav, gstreamer1.0-gtk4
+Recommends: gnome-shell (>= 49), avahi-daemon
+Suggests: v4l2loopback-dkms, gstreamer1.0-plugins-good
+Installed-Size: @SIZE@
+Description: secure link between an Android phone and a GNOME desktop
+ SysBridge pairs an Android phone with this PC over a QR code and a pinned TLS
+ certificate. From the PC: phone notifications with replies, SMS, files and
+ photos, the phone screen in a side panel with mouse and keyboard control, the
+ phone camera as a webcam and fingerprint unlock. From the phone: PC status,
+ touchpad and keyboard, media, presentations, power, macros and Wake-on-LAN.
+ .
+ This package ships the sysbridged service, the sysbridge CLI, the desktop panel
+ and the GNOME Shell extension (enable it with
+ «gnome-extensions enable sysbridge@psantoss26»).

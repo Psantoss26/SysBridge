@@ -1,0 +1,54 @@
+#!/bin/sh
+# Crea el usuario del servicio, elige el dueño (la persona que instala) y arranca sysbridged.
+set -e
+[ "$1" = configure ] || exit 0
+
+if ! getent passwd sysbridge >/dev/null; then
+    adduser --system --group --home /var/lib/sysbridge --no-create-home --shell /usr/sbin/nologin \
+        --quiet sysbridge
+fi
+
+# Dueño: quien lanzó sudo/pkexec y, si no se sabe, la única persona con cuenta normal del equipo.
+if [ ! -f /etc/sysbridge/config.json ]; then
+    owner="${SUDO_USER:-}"
+    [ -z "$owner" ] && [ -n "${PKEXEC_UID:-}" ] && owner=$(getent passwd "$PKEXEC_UID" | cut -d: -f1)
+    if [ -z "$owner" ] || [ "$owner" = root ]; then
+        owner=$(getent passwd | awk -F: '$3>=1000 && $3<60000 && $7 !~ /(nologin|false)$/ {print $1}')
+        [ "$(printf '%s\n' "$owner" | grep -c .)" = 1 ] || owner=
+    fi
+    if [ -n "$owner" ]; then
+        mkdir -p /etc/sysbridge
+        printf '{\n  "owner": "%s",\n  "port": 52525\n}\n' "$owner" > /etc/sysbridge/config.json
+        chmod 0644 /etc/sysbridge/config.json
+        echo "SysBridge: dueño del PC «$owner» (cámbialo en /etc/sysbridge/config.json)"
+    fi
+fi
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    if [ -f /etc/sysbridge/config.json ]; then
+        systemctl enable sysbridged >/dev/null 2>&1 || true
+        systemctl restart sysbridged || true
+    else
+        echo "SysBridge: no sé quién es el dueño. Escribe /etc/sysbridge/config.json:"
+        echo '  {"owner": "TU_USUARIO", "port": 52525}'
+        echo "y luego: sudo systemctl enable --now sysbridged"
+    fi
+fi
+
+# Anuncio en la red local: necesita el id del PC, que el servicio crea al arrancar.
+if [ -d /etc/avahi/services ]; then
+    i=0
+    while [ ! -f /var/lib/sysbridge/state.json ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i+1)); done
+    id=$(python3 -c 'import json;print(json.load(open("/var/lib/sysbridge/state.json"))["server_id"])' 2>/dev/null || true)
+    if [ -n "$id" ]; then
+        sed "s/@SERVER_ID@/$id/" /usr/share/sysbridge/sysbridge.avahi.service > /etc/avahi/services/sysbridge.service
+    fi
+fi
+
+if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active\|Estado: activo"; then
+    ufw allow 52525/tcp comment SysBridge >/dev/null || true
+fi
+
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+exit 0

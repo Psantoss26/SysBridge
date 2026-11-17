@@ -1,0 +1,6 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: SysBridge
+Source: https://github.com/psantoss26/SysBridge
+
+Files: *
+Copyright: 2026 Pablo Santos

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Al quitar: fuera el anuncio, el puerto y la línea de PAM (si se añadió a mano para la huella).
+# Al purgar, además, la identidad del PC, los móviles emparejados y el usuario del servicio.
+set -e
+case "$1" in
+remove|purge)
+    rm -f /etc/avahi/services/sysbridge.service
+    [ -f /etc/pam.d/gdm-password ] && sed -i '\|/usr/lib/sysbridge/sysbridge-pam-auth|d' /etc/pam.d/gdm-password
+    command -v ufw >/dev/null && ufw delete allow 52525/tcp >/dev/null 2>&1 || true
+    [ -d /run/systemd/system ] && systemctl daemon-reload || true
+    ;;
+esac
+if [ "$1" = purge ]; then
+    rm -rf /var/lib/sysbridge /etc/sysbridge
+    rm -f /etc/modprobe.d/sysbridge-webcam.conf /etc/modules-load.d/sysbridge-webcam.conf
+    getent passwd sysbridge >/dev/null && deluser --system --quiet sysbridge || true
+fi
+exit 0
