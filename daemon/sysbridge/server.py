@@ -31,6 +31,8 @@ from .streams import Streams
 from .macros import Macros
 from .media import Media
 from .pc_input import PcInput
+from .rpc import Rpc
+from .clipboard import Clipboard
 from .telemetry import Telemetry
 from .unlock import Unlock
 
@@ -74,9 +76,12 @@ class Daemon:
         self.pc_input = PcInput(self)
         self.media = Media(self)
         self.macros = Macros(self)
+        self.rpc = Rpc(self)
+        self.clipboard = Clipboard(self)
         self.features: list[Feature] = [self.pairing, self.telemetry, self.commands, self.share,
                                         self.notifications, self.phone_status, self.unlock, self.files,
-                                        self.streams, self.pc_input, self.media, self.macros]
+                                        self.streams, self.pc_input, self.media, self.macros, self.rpc,
+                                        self.clipboard]
 
         # Lo que no es de ninguna función en concreto.
         self.phone_handlers = {"ping": self._phone_ping, "unpair": self._phone_unpair}

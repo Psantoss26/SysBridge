@@ -1,0 +1,134 @@
+"""Fase 3: peticiones PC → móvil (SMS, contactos), eventos del móvil y portapapeles automático."""
+import asyncio
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_control import ControlTest  # noqa: E402
+from test_sysbridge import Agent  # noqa: E402
+
+from sysbridge.rpc import clean_params  # noqa: E402
+
+
+class CommTest(ControlTest):
+    async def sms_phone(self, **kw):
+        return await self.paired_phone(capabilities=("ring", "share", "files", "sms", "contacts", "clipboard"), **kw)
+
+    async def request(self, agent, method, params=None, rid="r1", **extra):
+        await agent.send({"type": "phone_request", "rid": rid, "method": method, "params": params or {}, **extra})
+        return await agent.wait("phone_response")
+
+    async def test_request_roundtrip(self):
+        phone = await self.sms_phone()
+        seen = []
+
+        def handler(method, params):
+            seen.append((method, params))
+            if method == "sms_threads":
+                return True, {"threads": [{"thread_id": 7, "address": "+34600000000", "snippet": "hola"}]}
+            return False, "no_permission"
+        phone.rpc_handler = handler
+        cli = await Agent.open(self.runtime)
+        r = await self.request(cli, "sms_threads", {"limit": 5, "raro": 1})
+        self.assertEqual((r["rid"], r["ok"], r["data"]["threads"][0]["thread_id"]), ("r1", True, 7))
+        self.assertEqual(seen[0], ("sms_threads", {"limit": 5}))
+        r = await self.request(cli, "contacts_search", {"query": "ana"}, rid="r2")
+        self.assertEqual((r["rid"], r["ok"], r["error"]), ("r2", False, "no_permission"))
+        cli.writer.close()
+
+    async def test_request_errors(self):
+        cli = await Agent.open(self.runtime)
+        self.assertEqual((await self.request(cli, "sms_threads"))["error"], "not_connected")
+        old = await self.paired_phone()  # sin «sms»
+        self.assertEqual((await self.request(cli, "sms_threads"))["error"], "unsupported")
+        self.assertEqual((await self.request(cli, "borrar_todo"))["error"], "bad_args")
+        phone = await self.sms_phone()
+        self.assertEqual((await self.request(cli, "sms_send", {"address": "1", "body": ""}))["error"], "bad_args")
+        self.assertEqual((await self.request(cli, "sms_messages", {}))["error"], "bad_args")
+        await self.set_permission(phone, "sms", False)
+        self.assertEqual((await self.request(cli, "sms_threads"))["error"], "forbidden")
+        await self.set_permission(phone, "sms", True)
+        # El móvil no contesta: se rinde a los 15 s (aquí, más corto).
+        phone.rpc_handler = None
+        import sysbridge.rpc as rpc
+        old_timeout, rpc.TIMEOUT = rpc.TIMEOUT, 0.3
+        try:
+            self.assertEqual((await self.request(cli, "sms_threads"))["error"], "timeout")
+        finally:
+            rpc.TIMEOUT = old_timeout
+        # Varios móviles con SMS: hay que decir cuál.
+        await self.sms_phone()
+        self.assertEqual((await self.request(cli, "sms_threads"))["error"], "ambiguous")
+        r = await self.request(cli, "sms_threads", device_id=old.state["device_id"])
+        self.assertEqual(r["error"], "unsupported")
+        cli.writer.close()
+
+    async def test_disconnect_answers_pending(self):
+        phone = await self.sms_phone()
+        phone.rpc_handler = None
+        cli = await Agent.open(self.runtime)
+        await cli.send({"type": "phone_request", "rid": "x", "method": "sms_threads"})
+        await phone.wait_event("rpc")
+        await phone.close()
+        self.assertEqual((await cli.wait("phone_response"))["error"], "not_connected")
+        cli.writer.close()
+
+    async def test_sms_event_reaches_agents(self):
+        phone = await self.sms_phone()
+        cli = await Agent.open(self.runtime)
+        await cli.send({"type": "status"})
+        await cli.wait("status")
+        await phone.send({"type": "phone_event", "event": "sms_received",
+                          "data": {"thread_id": 7, "address": "+34600", "body": "¿Vienes?"}})
+        ev = await cli.wait("phone_event")
+        self.assertEqual((ev["event"], ev["data"]["body"], ev["device_id"]), ("sms_received", "¿Vienes?", phone.state["device_id"]))
+        await phone.send({"type": "phone_event", "event": "borrar", "data": {}})
+        await self.set_permission(phone, "sms", False)
+        await phone.send({"type": "phone_event", "event": "sms_received", "data": {"body": "oculto"}})
+        await self.no_message(cli, "phone_event")
+        cli.writer.close()
+
+    async def test_clipboard_to_phones(self):
+        phone = await self.sms_phone()
+        old = await self.paired_phone()  # sin «clipboard»
+        ext = await self.extension()
+        await ext.send({"type": "clipboard", "text": "copiado en el PC"})
+        self.assertEqual((await phone.wait_event("clipboard"))["text"], "copiado en el PC")
+        await self.set_permission(phone, "clipboard_sync", False)
+        await ext.send({"type": "clipboard", "text": "otra cosa"})
+        await asyncio.sleep(0.3)
+        types = []
+        while not phone.events.empty():
+            types.append(phone.events.get_nowait()["type"])
+        self.assertNotIn("clipboard", types)
+        self.assertTrue(all(e["type"] != "clipboard" for e in list(old.events._queue)))
+        # Solo la extensión puede mandarlo.
+        cli = await Agent.open(self.runtime)
+        await self.set_permission(phone, "clipboard_sync", True)
+        await cli.send({"type": "clipboard", "text": "desde la CLI"})
+        await asyncio.sleep(0.3)
+        self.assertTrue(all(e["type"] != "clipboard" for e in list(phone.events._queue)))
+        cli.writer.close()
+
+
+class CleanParamsTest(unittest.TestCase):
+    def test_clean_params(self):
+        self.assertEqual(clean_params("sms_threads", None), {"limit": 50})
+        self.assertEqual(clean_params("sms_messages", {"thread_id": 3, "before": 99}), {"thread_id": 3, "limit": 50, "before": 99})
+        self.assertIsNone(clean_params("sms_messages", {"thread_id": "3"}))
+        self.assertIsNone(clean_params("sms_threads", {"limit": 1000}))
+        self.assertEqual(clean_params("sms_send", {"address": " +34 600 ", "body": "hola"}), {"address": "+34 600", "body": "hola"})
+        self.assertIsNone(clean_params("sms_send", {"address": "x", "body": "y" * 2001}))
+        self.assertIsNone(clean_params("contacts_search", {"query": "  "}))
+
+
+def load_tests(loader, tests, pattern):
+    suite = unittest.TestSuite()
+    suite.addTests(CommTest(n) for n in loader.getTestCaseNames(CommTest) if n in CommTest.__dict__)
+    suite.addTests(loader.loadTestsFromTestCase(CleanParamsTest))
+    return suite
+
+
+if __name__ == "__main__":
+    unittest.main()

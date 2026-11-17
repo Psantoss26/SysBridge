@@ -10,6 +10,10 @@ PERMISSIONS = {
     "macros": ("macro_run",),
     # No son órdenes: sin «files» el PC no acepta ni envía archivos con ese móvil; sin
     # «notifications» deja de enseñar sus notificaciones; sin «pc_input» descarta su ratón y teclado.
+    # Del PC al móvil: leer y mandar SMS, buscar contactos, recibir el portapapeles automático.
+    "sms": (),
+    "contacts": (),
+    "clipboard_sync": (),
     "files": (),
     "notifications": (),
     "pc_input": (),

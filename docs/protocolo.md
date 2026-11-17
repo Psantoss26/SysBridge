@@ -107,6 +107,9 @@ was not run).
 | `processes` | `process_kill` |
 | `macros` | `macro_run`; without it the phone gets an empty `macros` list |
 | `pc_input` | none: while withdrawn the PC drops that phone's `pc_input` and releases anything held |
+| `sms` | the PC may ask for the phone's SMS (`sms_threads`, `sms_messages`, `sms_send`) and gets `sms_received` |
+| `contacts` | the PC may search the phone's contacts (`contacts_search`) |
+| `clipboard_sync` | the PC sends what is copied on it (`clipboard`), if the extension has it switched on |
 | `media` | `media`, `volume` |
 | `share` | `notify`, `open_url`, `clipboard_set` |
 | `find` | `find_pc` |
@@ -147,6 +150,41 @@ settings, and skips its own, ongoing ones (except calls), group summaries, local
 progress notifications. The PC keeps the last 50 per phone, so an extension that restarts gets them
 back (silently). When the phone disconnects, is forgotten or loses the permission, the PC forgets
 its notifications.
+
+### Requests to the phone (SMS, contacts)
+
+A desktop client asks on `agent.sock`; the daemon checks the PC permission and the phone's capability
+and relays it:
+
+```
+agent → {"type":"phone_request","rid":"<agent's id>","device_id":"…"?,"method":"…","params":{…}}
+← phone {"type":"rpc","id":"<16 hex>","method":"…","params":{…}}
+→ phone {"type":"rpc_result","id":"…","ok":true,"data":{…}}   or   {"type":"rpc_result","id":"…","ok":false,"error":"…"}
+agent ← {"type":"phone_response","rid":"…","ok":…,"data"|"error"}
+```
+
+| method | params | data | PC permission / phone capability |
+|---|---|---|---|
+| `sms_threads` | `limit?` (1–100, 50) | `threads: [{thread_id, address, name?, snippet, date, unread, out}]`, newest first | `sms` / `sms` |
+| `sms_messages` | `thread_id`, `before?` (ms), `limit?` (1–200, 50) | `messages: [{id, address, body, date, out, read}]`, oldest first | `sms` / `sms` |
+| `sms_send` | `address` (1–64), `body` (1–2000) | `{}` | `sms` / `sms` |
+| `contacts_search` | `query` (1–60) | `contacts: [{name, numbers: [...]}]` (≤ 20) | `contacts` / `contacts` |
+
+Dates are Unix time in ms. Errors: `not_connected`, `ambiguous` (several phones with that capability
+and no `device_id`), `unsupported`, `forbidden` (PC permission), `bad_args`, `timeout` (15 s), and
+from the phone `disabled` (switched off in the app), `no_permission` (Android permission missing),
+`not_found`, `failed`. The phone's own switches for SMS and contacts are off by default.
+
+Events from the phone: `{"type":"phone_event","event":"sms_received","data":{thread_id, address, name?, body, date}}`.
+The daemon passes it to agents as `phone_event {device_id, device, event, data}` when the phone has the
+matching PC permission.
+
+### Clipboard
+
+The extension sends `{"type":"clipboard","text":"…"}` (≤ 100 000 characters) when the user copies
+something on the PC and has automatic clipboard switched on; the daemon passes it to phones that
+declared `clipboard` and have `clipboard_sync`. From the phone to the PC it is still the
+`clipboard_set` command.
 
 ### Mouse and keyboard
 
@@ -331,6 +369,8 @@ Agent → daemon: `status`, `pair_start` (reply `pairing {uri, qr_png (base64), 
 `set_permission {device_id, permission, allowed}` (reply `permission_result {ok}`),
 `rename_device {device_id, name}` (reply `rename_result {ok}`; 1–64 printable characters, the name
 the PC shows for that phone),
+`phone_request {rid, device_id?, method, params}` (reply `phone_response`, see *Requests to the
+phone*), `clipboard {text}` (extension only),
 `media_state {players, active}` (extension only; sent while the daemon asked for it with
 `media_watch {on: true}`), `macros {macros: [{id, name, icon, confirm}]}` (extension only),
 `notification_action {device_id, key, action, reply?}` / `notification_dismiss {device_id, key}`
@@ -339,7 +379,7 @@ the PC shows for that phone),
 e.g. `no_space`; the phone gets that error).
 
 Daemon → agent: `status`, `pairing`, `paired {device}`, `command {id, action, args, device, expires_at}`,
-`pc_input {kind, …}` and `media_watch {on}` (extensions only),
+`pc_input {kind, …}` and `media_watch {on}` (extensions only), `phone_event {device_id, device, event, data}`,
 `unlock {state: "pending"|"approved"|"denied"|"timeout", device?}`,
 `phone_alert {kind: "battery_charged"|"battery_low", battery, threshold, device_id, device}`,
 `notification {device_id, device, …same fields as from the phone}`, `notification_removed {device_id, key}`,

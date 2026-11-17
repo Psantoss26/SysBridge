@@ -81,6 +81,8 @@ class FakePhone:
         self.stream_input: asyncio.Queue = asyncio.Queue()
         self.stream_writer = None
         self._stream_task = None
+        # Peticiones del PC (`rpc`): función (method, params) → (ok, data_o_error). None = no contesta.
+        self.rpc_handler = lambda method, params: (False, "unsupported")
 
     # claves
     @property
@@ -316,6 +318,11 @@ class FakePhone:
                     self.log(f"recibido del PC ({msg['kind']}): {msg['content'][:80]}")
                 elif t == "permissions":
                     self.log("permisos:", msg["permissions"])
+                elif t == "rpc" and self.rpc_handler is not None:
+                    ok, out = self.rpc_handler(msg["method"], msg["params"])
+                    reply = {"type": "rpc_result", "id": msg["id"], "ok": ok}
+                    reply["data" if ok else "error"] = out
+                    await self.send(reply)
                 elif t == "stream_request" and "screen" in self.capabilities:
                     if self.stream_reply:
                         await self.send({"type": "stream_reject", "id": msg["id"], "error": self.stream_reply})
