@@ -248,6 +248,9 @@ PERMISOS = {
     "sms": "ver y mandar SMS desde el PC",
     "contacts": "buscar en los contactos",
     "clipboard_sync": "recibir el portapapeles del PC",
+    "phone_files": "explorar los archivos del móvil",
+    "gallery": "ver las fotos del móvil",
+    "camera": "usar su cámara como webcam",
 }
 
 

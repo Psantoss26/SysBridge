@@ -22,6 +22,9 @@ export const PERMISSIONS = [
     ['sms', 'Mensajes (SMS)', 'Ver y mandar SMS del móvil desde el panel'],
     ['contacts', 'Contactos', 'Buscar en los contactos del móvil'],
     ['clipboard_sync', 'Portapapeles automático', 'Recibir lo que copias en el PC'],
+    ['phone_files', 'Archivos del móvil', 'Ver, traer, renombrar y borrar archivos del móvil desde el panel'],
+    ['gallery', 'Fotos del móvil', 'Ver las últimas fotos y vídeos del móvil'],
+    ['camera', 'Cámara como webcam', 'Usar la cámara del móvil como webcam de este PC'],
 ];
 
 export function batteryText(phone) {

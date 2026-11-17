@@ -110,6 +110,9 @@ was not run).
 | `sms` | the PC may ask for the phone's SMS (`sms_threads`, `sms_messages`, `sms_send`) and gets `sms_received` |
 | `contacts` | the PC may search the phone's contacts (`contacts_search`) |
 | `clipboard_sync` | the PC sends what is copied on it (`clipboard`), if the extension has it switched on |
+| `phone_files` | the PC may browse the phone's storage (`fs_*`) |
+| `gallery` | the PC may list and fetch the phone's recent photos and videos (`gallery_*`) |
+| `camera` | the PC may ask for the phone's camera as a webcam (`stream_open {kind: "camera"}`) |
 | `media` | `media`, `volume` |
 | `share` | `notify`, `open_url`, `clipboard_set` |
 | `find` | `find_pc` |
@@ -169,11 +172,20 @@ agent ← {"type":"phone_response","rid":"…","ok":…,"data"|"error"}
 | `sms_messages` | `thread_id`, `before?` (ms), `limit?` (1–200, 50) | `messages: [{id, address, body, date, out, read}]`, oldest first | `sms` / `sms` |
 | `sms_send` | `address` (1–64), `body` (1–2000) | `{}` | `sms` / `sms` |
 | `contacts_search` | `query` (1–60) | `contacts: [{name, numbers: [...]}]` (≤ 20) | `contacts` / `contacts` |
+| `fs_list` | `path` (relative to the shared storage root; `""` = root) | `entries: [{name, dir, size, mtime, mime?}]`, folders first | `phone_files` / `fs` |
+| `fs_thumb` | `path` | `{jpeg: base64}` (≤ 64 KiB) | `phone_files` / `fs` |
+| `fs_get` | `path` | `{}`; the phone then sends the file with a normal `file_offer` | `phone_files` / `fs` |
+| `fs_rename` | `path`, `name` (no `/`) | `{path}` | `phone_files` / `fs` |
+| `fs_delete` | `path` (a file or an empty folder; never the root) | `{}` | `phone_files` / `fs` |
+| `gallery_recent` | `limit?` (1–60, 30), `before?` (ms) | `items: [{id, name, date, mime, size, video, thumb}]`, newest first | `gallery` / `gallery` |
+| `gallery_get` | `id` | `{}`; arrives with `file_offer` | `gallery` / `gallery` |
 
 Dates are Unix time in ms. Errors: `not_connected`, `ambiguous` (several phones with that capability
 and no `device_id`), `unsupported`, `forbidden` (PC permission), `bad_args`, `timeout` (15 s), and
 from the phone `disabled` (switched off in the app), `no_permission` (Android permission missing),
-`not_found`, `failed`. The phone's own switches for SMS and contacts are off by default.
+`not_found`, `exists`, `not_empty`, `busy`, `failed`. Paths are relative and may not contain `..`;
+the phone resolves them again and refuses anything outside its shared storage. The phone's own
+switches for SMS, contacts, files, photos and camera are off by default.
 
 Events from the phone: `{"type":"phone_event","event":"sms_received","data":{thread_id, address, name?, body, date}}`.
 The daemon passes it to agents as `phone_event {device_id, device, event, data}` when the phone has the
@@ -299,7 +311,9 @@ open, the PC sends `file_reject` with the reason on the session instead.
 
 ### Streams (the phone's screen on the PC)
 
-The phone declares `screen` in `hello` if it can share its screen; the PC announces `streams`. The phone
+The phone declares `screen` in `hello` if it can share its screen, and `camera` if it can stream its
+camera (`kind: "camera"`, with `facing: "back"|"front"` in `stream_open` and `stream_request`; needs the
+`camera` permission). The PC announces `streams`. The phone
 decides: the app has its own switches for viewing and for control (off by default), and Android asks
 for consent on every MediaProjection session.
 

@@ -14,6 +14,10 @@ PERMISSIONS = {
     "sms": (),
     "contacts": (),
     "clipboard_sync": (),
+    # Archivos del móvil (explorador), sus fotos y su cámara como webcam.
+    "phone_files": (),
+    "gallery": (),
+    "camera": (),
     "files": (),
     "notifications": (),
     "pc_input": (),

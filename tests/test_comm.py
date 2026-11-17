@@ -89,6 +89,26 @@ class CommTest(ControlTest):
         await self.no_message(cli, "phone_event")
         cli.writer.close()
 
+    async def test_camera_stream_needs_capability_and_permission(self):
+        import json
+        phone = await self.paired_phone(capabilities=("ring", "screen", "camera"))
+
+        async def open_(**msg):
+            r, w = await asyncio.open_unix_connection(str(self.runtime / "stream.sock"))
+            w.write((json.dumps({"type": "stream_open", **msg}) + "\n").encode())
+            line = json.loads(await asyncio.wait_for(r.readline(), 5))
+            w.close()
+            return line
+        self.assertEqual((await open_(kind="camera", facing="sideways"))["error"], "bad_args")
+        phone.stream_reply = "denied"
+        self.assertEqual((await open_(kind="camera", facing="front"))["type"], "stream_waiting")
+        req = await phone.wait_event("stream_request")
+        self.assertEqual((req["kind"], req["facing"]), ("camera", "front"))
+        await self.set_permission(phone, "camera", False)
+        self.assertEqual((await open_(kind="camera"))["error"], "forbidden")
+        old = await self.paired_phone()  # sin cámara
+        self.assertEqual((await open_(kind="camera", device_id=old.state["device_id"]))["error"], "unsupported")
+
     async def test_clipboard_to_phones(self):
         phone = await self.sms_phone()
         old = await self.paired_phone()  # sin «clipboard»
@@ -121,6 +141,15 @@ class CleanParamsTest(unittest.TestCase):
         self.assertEqual(clean_params("sms_send", {"address": " +34 600 ", "body": "hola"}), {"address": "+34 600", "body": "hola"})
         self.assertIsNone(clean_params("sms_send", {"address": "x", "body": "y" * 2001}))
         self.assertIsNone(clean_params("contacts_search", {"query": "  "}))
+        self.assertEqual(clean_params("fs_list", {}), {"path": ""})
+        self.assertEqual(clean_params("fs_list", {"path": "/DCIM//Camera/./"}), {"path": "DCIM/Camera"})
+        self.assertIsNone(clean_params("fs_list", {"path": "DCIM/../../data"}))
+        self.assertIsNone(clean_params("fs_delete", {"path": ""}))  # nunca la raíz
+        self.assertEqual(clean_params("fs_rename", {"path": "a.txt", "name": "b.txt"}), {"path": "a.txt", "name": "b.txt"})
+        for bad in ("x/y", "..", "", "a\x00"):
+            self.assertIsNone(clean_params("fs_rename", {"path": "a.txt", "name": bad}), bad)
+        self.assertEqual(clean_params("gallery_recent", {"before": 5}), {"limit": 30, "before": 5})
+        self.assertIsNone(clean_params("gallery_get", {"id": "7"}))
 
 
 def load_tests(loader, tests, pattern):

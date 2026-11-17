@@ -25,7 +25,9 @@ META, VIDEO, AUDIO = 0, 1, 2
 FLAG_KEY, FLAG_CONFIG = 1, 2
 MAX_PACKET = 4 * 1024 * 1024
 
-KINDS = ("screen",)
+# tipo de stream → (capacidad que declara el móvil, permiso del PC o None)
+KINDS = {"screen": ("screen", None), "camera": ("camera", "camera")}
+FACINGS = ("back", "front")
 POINTER = ("down", "move", "up", "cancel")
 KEYS = ("back", "home", "recents", "notifications", "quick_settings", "lock", "screenshot", "power_dialog",
         "enter", "backspace", "delete", "tab", "escape", "left", "right", "up", "down")
@@ -110,7 +112,7 @@ class Streams(Feature):
     phone_handlers = {"stream_reject": "phone_reject"}
     channels = {"stream": "data_connection"}
     capabilities = ("streams",)
-    phone_capabilities = ("screen",)
+    phone_capabilities = ("screen", "camera")
     token_ttl = 60.0  # para aceptar en el móvil y abrir el canal
     panel_buffer = 2 * 1024 * 1024  # por encima, se tiran fotogramas no clave
     panel_stuck = 16 * 1024 * 1024  # el panel no lee: se corta
@@ -169,7 +171,7 @@ class Streams(Feature):
 
     # --- panel (stream.sock) ---
 
-    def _pick(self, device_id) -> tuple[object | None, str | None]:
+    def _pick(self, device_id, capability: str = "screen") -> tuple[object | None, str | None]:
         sessions = self.daemon.sessions
         if device_id is not None:
             sess = sessions.get(device_id) if isinstance(device_id, str) else None
@@ -178,11 +180,11 @@ class Streams(Feature):
         else:
             if not sessions:
                 return None, "not_connected"
-            capable = [s for s in sessions.values() if "screen" in s.capabilities]
+            capable = [s for s in sessions.values() if capability in s.capabilities]
             if len(capable) > 1:
                 return None, "ambiguous"
             sess = capable[0] if capable else next(iter(sessions.values()))
-        if "screen" not in sess.capabilities:
+        if capability not in sess.capabilities:
             return None, "unsupported"
         return sess, None
 
@@ -200,28 +202,35 @@ class Streams(Feature):
                 kind = msg.get("kind", "screen")
                 opts = (_int(msg.get("max_size"), *SIZE, default=1080), _int(msg.get("fps"), *FPS, default=30),
                         _int(msg.get("bitrate"), *BITRATE, default=6_000_000))
-                if kind not in KINDS or None in opts:
+                facing = msg.get("facing", "back")
+                if kind not in KINDS or None in opts or facing not in FACINGS:
                     error = "bad_args"
             if error is None:
-                sess, error = self._pick(msg.get("device_id"))
+                capability, permission = KINDS[kind]
+                sess, error = self._pick(msg.get("device_id"), capability)
+            if error is None and permission and not self.daemon.permissions(sess.device_id).get(permission):
+                error = "forbidden"
             if error is None and sess.device_id in self.active:
                 error = "busy"
             if error is not None:
                 await send_line(writer, {"type": "stream_error", "error": error})
                 return
-            await self._run(sess, kind, opts, reader, writer)
+            await self._run(sess, kind, opts, reader, writer, facing)
         finally:
             writer.close()
 
-    async def _run(self, sess, kind: str, opts: tuple, reader, writer) -> None:
+    async def _run(self, sess, kind: str, opts: tuple, reader, writer, facing: str = "back") -> None:
         s = Stream(id=secrets.token_hex(8), device_id=sess.device_id, kind=kind)
         s.task = asyncio.current_task()
         self.active[s.device_id] = s
         self.tokens[s.token] = s
         max_size, fps, bitrate = opts
         try:
-            ok = await sess.conn.send({"type": "stream_request", "id": s.id, "kind": kind, "token": s.token,
-                                       "max_size": max_size, "fps": fps, "bitrate": bitrate})
+            req = {"type": "stream_request", "id": s.id, "kind": kind, "token": s.token,
+                   "max_size": max_size, "fps": fps, "bitrate": bitrate}
+            if kind == "camera":
+                req["facing"] = facing
+            ok = await sess.conn.send(req)
             if not ok:
                 await send_line(writer, {"type": "stream_error", "error": "not_connected"})
                 return

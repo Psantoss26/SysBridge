@@ -17,10 +17,17 @@ METHODS = {
     "sms_messages": ("sms", "sms"),
     "sms_send": ("sms", "sms"),
     "contacts_search": ("contacts", "contacts"),
+    "fs_list": ("phone_files", "fs"),
+    "fs_thumb": ("phone_files", "fs"),
+    "fs_get": ("phone_files", "fs"),
+    "fs_rename": ("phone_files", "fs"),
+    "fs_delete": ("phone_files", "fs"),
+    "gallery_recent": ("gallery", "gallery"),
+    "gallery_get": ("gallery", "gallery"),
 }
 # evento → permiso del PC para reenviarlo a los agentes
 EVENTS = {"sms_received": "sms"}
-ERRORS = ("disabled", "no_permission", "bad_args", "failed", "not_found", "unsupported")
+ERRORS = ("disabled", "no_permission", "bad_args", "failed", "not_found", "unsupported", "exists", "not_empty", "busy")
 
 
 def clean_params(method: str, params) -> dict | None:
@@ -52,6 +59,31 @@ def clean_params(method: str, params) -> dict | None:
             if not isinstance(body, str) or not 1 <= len(body) <= 2000:
                 return None
             return {"address": address.strip(), "body": body}
+        if method in ("fs_list", "fs_thumb", "fs_get", "fs_rename", "fs_delete"):
+            path = p.get("path", "")
+            # Rutas relativas a la raíz del almacenamiento; el móvil las vuelve a comprobar.
+            if not isinstance(path, str) or len(path) > 1024 or "\x00" in path:
+                return None
+            parts = [x for x in path.split("/") if x not in ("", ".")]
+            if ".." in parts or (method != "fs_list" and not parts):
+                return None
+            out = {"path": "/".join(parts)}
+            if method == "fs_rename":
+                name = p.get("name")
+                if not isinstance(name, str) or not 0 < len(name) <= 200 or "/" in name or name in (".", "..") \
+                        or "\x00" in name:
+                    return None
+                out["name"] = name
+            return out
+        if method == "gallery_recent":
+            out = {"limit": num("limit", 1, 60, 30)}
+            before = num("before", 0, 2**62)
+            if before is not None:
+                out["before"] = before
+            return out
+        if method == "gallery_get":
+            gid = num("id", 0, 2**62)
+            return {"id": gid} if gid is not None else None
         if method == "contacts_search":
             q = p.get("query")
             if not isinstance(q, str) or not 1 <= len(q.strip()) <= 60:
@@ -66,7 +98,7 @@ class Rpc(Feature):
     agent_handlers = {"phone_request": "agent_request"}
     phone_handlers = {"rpc_result": "phone_result", "phone_event": "phone_event"}
     capabilities = ("rpc",)
-    phone_capabilities = ("sms", "contacts")
+    phone_capabilities = ("sms", "contacts", "fs", "gallery")
 
     def __init__(self, daemon):
         super().__init__(daemon)
