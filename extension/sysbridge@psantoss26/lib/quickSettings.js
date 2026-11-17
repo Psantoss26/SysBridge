@@ -109,8 +109,11 @@ class PhoneToggle extends QuickSettings.QuickMenuToggle {
             return;
         }
         const caps = d.capabilities ?? [];
-        if (this._ext.panelAvailable())
+        if (this._ext.panelAvailable()) {
+            if (caps.includes('screen'))
+                menu.addAction('Ver la pantalla del móvil', () => this._ext.openPanel(true));
             menu.addAction('Abrir el panel del móvil', () => this._ext.openPanel());
+        }
         menu.addAction('Hacer sonar el móvil', () => this._ext.client.send({type: 'ring', device_id: d.id}));
         if (caps.includes('share'))
             menu.addAction('Enviar el portapapeles', () => this._ext.shareClipboard(d.id));

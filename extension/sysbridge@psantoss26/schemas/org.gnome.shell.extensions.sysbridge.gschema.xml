@@ -26,6 +26,11 @@
       <summary>Carpeta para los archivos recibidos</summary>
       <description>Ruta absoluta. Vacía: la carpeta de descargas del usuario.</description>
     </key>
+    <key name="dock-panel" type="b">
+      <default>true</default>
+      <summary>Acoplar el panel al borde derecho</summary>
+      <description>El panel del móvil se queda encima de las demás ventanas, en todos los escritorios, con alto completo.</description>
+    </key>
     <key name="toggle-panel" type="as">
       <default><![CDATA[['<Super><Alt>p']]]></default>
       <summary>Atajo para abrir el panel del móvil</summary>

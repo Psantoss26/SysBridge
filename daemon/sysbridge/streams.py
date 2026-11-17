@@ -92,6 +92,7 @@ class Stream:
     data: asyncio.Future = field(default_factory=lambda: asyncio.get_running_loop().create_future())
     finished: asyncio.Future = field(default_factory=lambda: asyncio.get_running_loop().create_future())
     error: str | None = None
+    rejected: bool = False  # el móvil dijo que no: no hace falta mandarle stream_stop
     started: bool = False  # el panel ya recibe paquetes binarios (los errores van en un `meta`)
     phone_writer: asyncio.StreamWriter | None = None
     task: asyncio.Task | None = None
@@ -143,6 +144,7 @@ class Streams(Feature):
         if s is None or msg.get("id") != s.id or s.data.done():
             return
         error = msg.get("error")
+        s.rejected = True
         s.end(error if error in REJECT_ERRORS else "denied")
 
     async def data_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
@@ -234,8 +236,13 @@ class Streams(Feature):
             finally:
                 if not hangup.done():
                     hangup.cancel()
+            # Lo que leyó el vigilante: b"" o una excepción = el panel se fue; un byte = ya mandó algo.
+            first = b""
+            gone = False
+            if hangup.done() and not hangup.cancelled():
+                gone = hangup.exception() is not None or not (first := hangup.result())
             if s.data not in done:
-                if hangup in done:
+                if gone:
                     s.end("cancelled")
                 else:
                     await send_line(writer, {"type": "stream_error", "error": "timeout"})
@@ -244,8 +251,7 @@ class Streams(Feature):
             if channel is None:
                 await send_line(writer, {"type": "stream_error", "error": s.error or "denied"})
                 return
-            first = hangup.result() if hangup.done() and not hangup.cancelled() else b""
-            if hangup.done() and not first:
+            if gone:
                 return  # el panel se fue justo cuando el móvil aceptó
             await send_line(writer, {"type": "stream_started"})
             s.started = True
@@ -267,7 +273,7 @@ class Streams(Feature):
                 del self.active[s.device_id]
             if s.phone_writer is not None:
                 cut(s.phone_writer)
-            elif self.daemon.sessions.get(s.device_id):
+            elif not s.rejected and self.daemon.sessions.get(s.device_id):
                 await self.daemon.sessions[s.device_id].conn.send({"type": "stream_stop", "id": s.id})
             if not s.finished.done():
                 s.finished.set_result(None)

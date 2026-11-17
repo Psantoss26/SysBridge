@@ -459,8 +459,17 @@ export default class SysBridgePreferences extends ExtensionPreferences {
         files.add(folder);
         page.add(files);
 
+        const panel = new Adw.PreferencesGroup({title: 'Panel del móvil'});
+        const dock = new Adw.SwitchRow({
+            title: 'Acoplar al borde derecho',
+            subtitle: 'Encima de las demás ventanas, en todos los escritorios y con alto completo',
+        });
+        this._settings.bind('dock-panel', dock, 'active', Gio.SettingsBindFlags.DEFAULT);
+        panel.add(dock);
+        page.add(panel);
+
         const keys = new Adw.PreferencesGroup({title: 'Atajos'});
-        const shortcut = new Adw.ActionRow({title: 'Abrir el panel del móvil', activatable: true});
+        const shortcut = new Adw.ActionRow({title: 'Abrir o plegar el panel del móvil', activatable: true});
         shortcut.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
         const syncKey = () => {
             shortcut.subtitle = accelLabel(this._settings.get_strv('toggle-panel'));

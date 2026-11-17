@@ -50,6 +50,22 @@ export default class Test extends Extension {
         await wait(5000);
         await shot('5-panel');
         log(`SBTEST panel windows ${app?.get_windows().length}`);
+        // La pantalla del móvil simulado (el clip de prueba en bucle), como la abre la extensión.
+        const sb = Main.extensionManager.lookup('sysbridge@psantoss26')?.stateObj;
+        sb?.openPanel(true);
+        await wait(2500);
+        await shot('6-pantalla-esperando');
+        await wait(2500);
+        await shot('7-pantalla');
+        const win = global.display.list_all_windows().find(w => w.get_gtk_application_id() === 'io.github.psantoss26.SysBridge');
+        const r = win?.get_frame_rect();
+        log(`SBTEST panel rect ${r?.x},${r?.y} ${r?.width}x${r?.height} above=${win?.is_above()} sticky=${win?.is_on_all_workspaces()}`);
+        sb?.openPanel();  // el atajo: plegar
+        await wait(800);
+        log(`SBTEST tras atajo minimizado=${win?.minimized}`);
+        sb?.openPanel();  // y desplegar
+        await wait(800);
+        log(`SBTEST tras atajo otra vez minimizado=${win?.minimized}`);
         log('SBTEST done');
     }
 }

@@ -14,6 +14,7 @@ import {runCommand, cancelPending} from './lib/commands.js';
 import {cancelTransfers, receiveFile, sendFile} from './lib/files.js';
 import {PhoneNotifications} from './lib/notifications.js';
 import {PairDialog} from './lib/pairDialog.js';
+import {PanelDock} from './lib/dock.js';
 import {SysBridgeIndicator} from './lib/quickSettings.js';
 import {PANEL_APP_ID, URL_RE, showInFolder} from './lib/util.js';
 
@@ -66,6 +67,7 @@ export default class SysBridgeExtension extends Extension {
             multiDevice: () => (this.status?.devices?.length ?? 0) > 1,
         });
 
+        this._dock = new PanelDock(this.settings);
         Main.wm.addKeybinding('toggle-panel', this.settings, Meta.KeyBindingFlags.NONE,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this.openPanel());
 
@@ -78,6 +80,8 @@ export default class SysBridgeExtension extends Extension {
 
     disable() {
         Main.wm.removeKeybinding('toggle-panel');
+        this._dock.destroy();
+        this._dock = null;
         this.settings.disconnect(this._settingsId);
         Main.sessionMode.disconnect(this._sessionId);
         global.display.disconnect(this._focusId);
@@ -112,15 +116,13 @@ export default class SysBridgeExtension extends Extension {
         return this._panelApp() !== null;
     }
 
-    // Abre el panel, o lo trae al frente si ya está abierto.
-    openPanel() {
-        const app = this._panelApp();
-        if (!app) {
+    // Abre el panel, lo pliega o lo despliega. Con `screen`, abre directamente la pantalla del móvil.
+    openPanel(screen = false) {
+        if (!this.panelAvailable()) {
             Main.notify('SysBridge', 'El panel del móvil no está instalado (vuelve a ejecutar instalar.sh)');
             return;
         }
-        Main.overview.hide();
-        app.activate();
+        this._dock.toggle(screen ? ['--pantalla'] : []);
     }
 
     openPairDialog() {

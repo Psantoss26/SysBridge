@@ -27,13 +27,13 @@ trap 'kill $MOVILES 2>/dev/null || true' EXIT
 for _ in $(seq 40); do grep -q listo "$D/moviles.log" 2>/dev/null && break; sleep 0.25; done
 
 export XDG_DATA_HOME="$D/data" XDG_CONFIG_HOME="$D/config" XDG_CACHE_HOME="$D/cache" XDG_STATE_HOME="$D/state"
-export XDG_DATA_DIRS="$D/sys:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" SB_CAPTURAS="$D/capturas"
+export XDG_DATA_DIRS="$D/sys:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" SB_CAPTURAS="$D/capturas" SB_REPO="$REPO"
 # Runtime propio: ahí deja GNOME el aviso de «extensiones desactivadas tras un cuelgue». En el
 # runtime real, un Shell anidado cortado antes de 60 s desactivaría tus extensiones al volver a entrar.
 mkdir -p "$XDG_RUNTIME_DIR/sbn-rt" && chmod 700 "$XDG_RUNTIME_DIR/sbn-rt"
 export XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR/sbn-rt"
 # El bus se arranca después de cambiar XDG_*: así dconf-service escribe en $D/config y no en el tuyo.
-timeout 60 dbus-run-session -- bash -c '
+timeout 75 dbus-run-session -- bash -c '
 gsettings set org.gnome.shell disable-user-extensions false
 gsettings set org.gnome.shell enabled-extensions "[\"sysbridge@psantoss26\", \"capturas@sysbridge\"]"
 gsettings set org.gnome.shell welcome-dialog-last-shown-version "999"

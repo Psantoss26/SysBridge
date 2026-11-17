@@ -4,6 +4,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import model
 from .client import AgentClient, FileSender
+from .screen import ScreenView
 
 CSS = """
 .sb-phone {
@@ -16,6 +17,13 @@ CSS = """
     font-size: 44px;
     font-weight: 800;
     font-feature-settings: "tnum";
+}
+.sb-screen {
+    border-radius: 24px;
+    background: black;
+}
+.sb-screen > picture {
+    border-radius: 24px;
 }
 .sb-drop {
     border-radius: 24px;
@@ -71,7 +79,9 @@ class PanelWindow(Adw.ApplicationWindow):
         header = Adw.HeaderBar()
         self._picker = Gtk.DropDown(visible=False, tooltip_text="Móvil")
         self._picker.connect("notify::selected", self._on_pick)
-        header.set_title_widget(Adw.WindowTitle(title="SysBridge"))
+        self._header = header
+        self._title = Adw.WindowTitle(title="SysBridge")
+        header.set_title_widget(self._title)
         header.pack_start(self._picker)
         menu = Gio.Menu()
         menu.append("Preferencias de SysBridge", "app.preferences")
@@ -84,7 +94,17 @@ class PanelWindow(Adw.ApplicationWindow):
 
         self._stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         self._stack.add_named(self._empty_page(), "empty")
-        self._stack.add_named(self._phone_page(), "phone")
+        self._views = Adw.ViewStack()
+        self._views.add_titled_with_icon(self._phone_page(), "movil", "Móvil", "phone-symbolic")
+        self._screen_view = ScreenView(self.toast)
+        self._views.add_titled_with_icon(self._screen_view, "pantalla", "Pantalla", "video-display-symbolic")
+        self._views.connect("notify::visible-child-name", self._on_view)
+        # Las pestañas van en su propia barra: en un panel estrecho no caben en la cabecera.
+        self._switcher = Adw.InlineViewSwitcher(stack=self._views, display_mode=Adw.InlineViewSwitcherDisplayMode.BOTH,
+                                                homogeneous=True, margin_start=12, margin_end=12, margin_bottom=6,
+                                                visible=False)
+        view.add_top_bar(self._switcher)
+        self._stack.add_named(self._views, "phone")
         self._drop_overlay = Gtk.Overlay(child=self._stack)
         self._drop_hint = Adw.StatusPage(icon_name="document-send-symbolic", title="Suelta para enviar al móvil",
                                          css_classes=["sb-drop"], visible=False, margin_start=12, margin_end=12,
@@ -130,11 +150,8 @@ class PanelWindow(Adw.ApplicationWindow):
                                       "edit-paste-symbolic", self._do_clipboard)
         self._files = self._action_row(actions, "Enviar archivos…", "También puedes arrastrarlos a esta ventana",
                                        "document-send-symbolic", self._do_files)
-        self._screen = Adw.ActionRow(title="Ver y controlar la pantalla",
-                                     subtitle="Llegará con la próxima versión de la app del móvil",
-                                     sensitive=False)
-        self._screen.add_prefix(Gtk.Image(icon_name="video-display-symbolic"))
-        actions.add(self._screen)
+        self._screen = self._action_row(actions, "Ver y controlar la pantalla", "El móvil te pedirá permiso",
+                                        "video-display-symbolic", self.show_screen)
         box.append(actions)
 
         self._transfer_group = Adw.PreferencesGroup(title="Enviando", visible=False)
@@ -186,6 +203,9 @@ class PanelWindow(Adw.ApplicationWindow):
             self._banner.set_title("El móvil no está conectado: abre la app SysBridge en él")
 
         self._sync_picker()
+        self._screen_view.set_device(dev if service else None)
+        self._switcher.set_visible(service and dev is not None)
+        self._title.set_title(dev.get("name") or "Móvil" if service and dev and len(self._devices) == 1 else "SysBridge")
         if not service:
             self._empty.set_title("Sin servicio")
             self._empty.set_description("Arráncalo con <tt>sudo systemctl start sysbridged</tt>")
@@ -207,6 +227,9 @@ class PanelWindow(Adw.ApplicationWindow):
         self._ring.set_sensitive(connected)
         self._clip.set_sensitive(connected and "share" in caps)
         self._files.set_sensitive(connected and "files" in caps and perms.get("files", True))
+        self._screen.set_sensitive(connected and "screen" in caps)
+        self._screen.set_subtitle("El móvil te pedirá permiso" if "screen" in caps or not connected
+                                  else "Actualiza la app del móvil para verla")
 
     def _sync_picker(self):
         names = [d.get("name") or "Móvil" for d in self._devices]
@@ -230,6 +253,16 @@ class PanelWindow(Adw.ApplicationWindow):
         if 0 <= i < len(self._devices):
             self._device_id = self._devices[i].get("id")
             self._render()
+
+    def show_screen(self):
+        """Va a la pestaña Pantalla y pide la imagen al móvil (también desde `sysbridge-panel --pantalla`)."""
+        self._views.set_visible_child_name("pantalla")
+        self._screen_view.start()
+
+    def _on_view(self, *_):
+        # Fuera de la pestaña no se gasta red ni batería del móvil.
+        if self._views.get_visible_child_name() != "pantalla" and self._screen_view.running:
+            self._screen_view.stop()
 
     def toast(self, text: str):
         self._toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text)))
@@ -311,5 +344,6 @@ class PanelWindow(Adw.ApplicationWindow):
         return True
 
     def _on_close(self, *_):
+        self._screen_view.stop()
         self._client.stop()
         return False
