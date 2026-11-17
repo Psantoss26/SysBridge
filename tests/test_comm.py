@@ -156,6 +156,40 @@ class PhoneStateTest(CommTest):
         cli.writer.close()
 
 
+class CliTest(CommTest):
+    async def test_cli_sms_and_files(self):
+        phone = await self.paired_phone(capabilities=("ring", "sms", "fs"))
+        sent = []
+
+        def handler(method, params):
+            if method == "sms_threads":
+                return True, {"threads": [{"thread_id": 7, "address": "+34600", "name": "Ana", "snippet": "hola",
+                                           "date": 1794931200000, "unread": 2}]}
+            if method == "sms_messages":
+                return True, {"messages": [{"body": "¿Vienes?", "address": "+34600", "date": 1794931200000, "out": False}]}
+            if method == "sms_send":
+                sent.append(params)
+                return True, {}
+            if method == "fs_list":
+                return True, {"entries": [{"name": "DCIM", "dir": True}, {"name": "a.pdf", "dir": False, "size": 4096}]}
+            return False, "disabled"
+        phone.rpc_handler = handler
+        code, out, err = await self.run_cli("sms")
+        self.assertEqual(code, 0, err)
+        self.assertIn("[7]", out)
+        self.assertIn("Ana (2 sin leer): hola", out)
+        code, out, _ = await self.run_cli("sms", "leer", "7")
+        self.assertIn("+34600: ¿Vienes?", out)
+        code, out, _ = await self.run_cli("sms", "enviar", "+34600", "voy", "ahora")
+        self.assertEqual((code, sent), (0, [{"address": "+34600", "body": "voy ahora"}]))
+        code, out, _ = await self.run_cli("archivos")
+        self.assertIn("DCIM/", out)
+        self.assertIn("a.pdf  (4 KB)", out)
+        code, out, err = await self.run_cli("traer", "a.pdf")
+        self.assertEqual(code, 1)
+        self.assertIn("apagado en el móvil", err)
+
+
 class CleanParamsTest(unittest.TestCase):
     def test_clean_params(self):
         self.assertEqual(clean_params("sms_threads", None), {"limit": 50})
@@ -180,6 +214,7 @@ def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(CommTest(n) for n in loader.getTestCaseNames(CommTest) if n in CommTest.__dict__)
     suite.addTests(PhoneStateTest(n) for n in loader.getTestCaseNames(PhoneStateTest) if n in PhoneStateTest.__dict__)
+    suite.addTests(CliTest(n) for n in loader.getTestCaseNames(CliTest) if n in CliTest.__dict__)
     suite.addTests(loader.loadTestsFromTestCase(CleanParamsTest))
     return suite
 

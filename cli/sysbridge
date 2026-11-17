@@ -304,6 +304,79 @@ def buscar(_args):
     print("✓ El móvil está sonando" if esperar(f, "ring_result")["ok"] else "No hay ningún móvil conectado")
 
 
+ERRORES_PETICION = {
+    "not_connected": "El móvil no está conectado",
+    "ambiguous": "Hay varios móviles: indica cuál con --movil",
+    "unsupported": "La app del móvil no sabe hacerlo: actualízala",
+    "forbidden": "Este PC no tiene ese permiso para el móvil (sysbridge permisos)",
+    "disabled": "Está apagado en el móvil (app SysBridge → Ajustes)",
+    "no_permission": "Android no le ha dado el permiso a la app en el móvil",
+    "timeout": "El móvil no contesta",
+    "not_found": "No existe en el móvil",
+    "bad_args": "Datos no válidos",
+}
+
+
+def pedir(metodo, params, movil=None):
+    """Petición al móvil (SMS, archivos…) por el daemon. Devuelve `data` o sale con el error."""
+    f, st = conectar()
+    msg = {"type": "phone_request", "rid": "cli", "method": metodo, "params": params}
+    if movil:
+        msg["device_id"] = un_movil(st, movil)["id"]
+    enviar(f, msg)
+    r = esperar(f, "phone_response")
+    if not r.get("ok"):
+        codigo = r.get("error")
+        sys.exit(ERRORES_PETICION.get(codigo, f"No se pudo ({codigo})"))
+    return r.get("data") or {}
+
+
+def fecha(ms):
+    return time.strftime("%d/%m %H:%M", time.localtime(ms / 1000))
+
+
+def sms(args):
+    if args.accion == "enviar":
+        if len(args.resto) < 2:
+            sys.exit("Uso: sysbridge sms enviar NÚMERO texto…")
+        pedir("sms_send", {"address": args.resto[0], "body": " ".join(args.resto[1:])}, args.movil)
+        print(f"✓ SMS mandado a {args.resto[0]}")
+    elif args.accion == "leer" and args.resto:
+        try:
+            hilo = int(args.resto[0])
+        except ValueError:
+            sys.exit("Uso: sysbridge sms leer [ID_CONVERSACIÓN]")
+        for m in pedir("sms_messages", {"thread_id": hilo, "limit": args.n}, args.movil).get("messages", []):
+            quien = "Tú" if m.get("out") else m.get("address", "?")
+            print(f"{fecha(m.get('date', 0))}  {quien}: {m.get('body', '')}")
+    else:
+        for t in pedir("sms_threads", {"limit": args.n}, args.movil).get("threads", []):
+            nombre = t.get("name") or t.get("address", "?")
+            nuevos = f" ({t['unread']} sin leer)" if t.get("unread") else ""
+            print(f"[{t.get('thread_id')}] {fecha(t.get('date', 0))}  {nombre}{nuevos}: {t.get('snippet', '')[:70]}")
+
+
+def archivos(args):
+    for e in pedir("fs_list", {"path": args.ruta}, args.movil).get("entries", []):
+        if e.get("dir"):
+            print(f"{e['name']}/")
+        else:
+            print(f"{e['name']}  ({e.get('size', 0) // 1024} KB)")
+
+
+def traer(args):
+    pedir("fs_get", {"path": args.ruta}, args.movil)
+    print("✓ El móvil lo está mandando: llegará a tu carpeta de descargas")
+
+
+def pantalla(args):
+    """Abre el panel de escritorio en la pestaña de la pantalla del móvil (o la que se pida)."""
+    try:
+        subprocess.Popen(["sysbridge-panel", "--" + args.que], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        sys.exit("No está instalado el panel (sysbridge-panel): vuelve a ejecutar instalar.sh")
+
+
 def main():
     ap = argparse.ArgumentParser(prog="sysbridge", description="SysBridge: tu móvil conectado a este PC")
     sub = ap.add_subparsers(dest="orden")
@@ -329,6 +402,23 @@ def main():
     pe.add_argument("cambios", nargs="*", metavar="permiso=si|no")
     pe.add_argument("--movil", help="id o nombre del móvil")
     pe.set_defaults(func=permisos)
+    m = sub.add_parser("sms", help="SMS del móvil: conversaciones, leer una o enviar")
+    m.add_argument("accion", nargs="?", choices=("lista", "leer", "enviar"), default="lista")
+    m.add_argument("resto", nargs="*", help="leer: ID de conversación; enviar: NÚMERO y texto")
+    m.add_argument("-n", type=int, default=20, help="cuántos (por defecto 20)")
+    m.add_argument("--movil", help="id o nombre del móvil")
+    m.set_defaults(func=sms)
+    ar = sub.add_parser("archivos", help="lista una carpeta del móvil (relativa a su almacenamiento)")
+    ar.add_argument("ruta", nargs="?", default="")
+    ar.add_argument("--movil", help="id o nombre del móvil")
+    ar.set_defaults(func=archivos)
+    tr = sub.add_parser("traer", help="trae un archivo del móvil a tu carpeta de descargas")
+    tr.add_argument("ruta")
+    tr.add_argument("--movil", help="id o nombre del móvil")
+    tr.set_defaults(func=traer)
+    pa = sub.add_parser("pantalla", help="abre el panel con la pantalla del móvil (o mensajes, archivos, webcam)")
+    pa.add_argument("que", nargs="?", choices=("pantalla", "mensajes", "archivos", "webcam"), default="pantalla")
+    pa.set_defaults(func=pantalla)
     args = ap.parse_args()
     if not args.orden:
         args = ap.parse_args(["estado"])
