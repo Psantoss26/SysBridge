@@ -26,6 +26,11 @@
       <summary>Carpeta para los archivos recibidos</summary>
       <description>Ruta absoluta. Vacía: la carpeta de descargas del usuario.</description>
     </key>
+    <key name="clipboard-sync" type="b">
+      <default>false</default>
+      <summary>Portapapeles automático al móvil</summary>
+      <description>Lo que se copia en el PC aparece en el portapapeles del móvil (salvo lo que los gestores de contraseñas marcan como secreto).</description>
+    </key>
     <key name="dock-panel" type="b">
       <default>true</default>
       <summary>Acoplar el panel al borde derecho</summary>

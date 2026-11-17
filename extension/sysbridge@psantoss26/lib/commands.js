@@ -141,11 +141,31 @@ async function killProcess(args) {
     await run(['kill', '-s', 'TERM', String(pid)]);
 }
 
-// Pausa lo que esté sonando (al entrar una llamada en el móvil).
+// Pausa lo que esté sonando (al entrar una llamada en el móvil). Devuelve los que pausó.
 export async function pausePlayback() {
+    const paused = [];
     for (const name of await mediaPlayers()) {
-        if (await isPlaying(name))
+        if (await isPlaying(name)) {
             await dbusCall(Gio.DBus.session, name, '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player', 'Pause');
+            paused.push(name);
+        }
+    }
+    return paused;
+}
+
+// Al acabar la llamada: reanuda solo los que se pausaron y siguen en pausa (si alguien los paró o
+// cambió de pista a mano, se dejan como están).
+export async function resumePlayback(names) {
+    for (const name of names) {
+        try {
+            const st = await dbusCall(Gio.DBus.session, name, '/org/mpris/MediaPlayer2',
+                'org.freedesktop.DBus.Properties', 'Get',
+                new GLib.Variant('(ss)', ['org.mpris.MediaPlayer2.Player', 'PlaybackStatus']), new GLib.VariantType('(v)'));
+            if (st.deepUnpack()[0].unpack() === 'Paused')
+                await dbusCall(Gio.DBus.session, name, '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player', 'Play');
+        } catch (e) {
+            // el reproductor ya no está
+        }
     }
 }
 
@@ -209,6 +229,7 @@ export async function runCommand(action, args, device, ctx = {}) {
                 throw new CommandError('locked');
             if (typeof args.text !== 'string')
                 throw new CommandError('bad_args');
+            ctx.clipboard?.noteFromPhone(args.text); // que no vuelva al móvil
             St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, args.text);
             Main.notify('SysBridge', `Portapapeles recibido de ${device ?? 'tu móvil'}`);
             return {ok: true};

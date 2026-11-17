@@ -42,6 +42,7 @@ gsettings set org.gnome.shell disable-user-extensions false
 gsettings set org.gnome.shell enabled-extensions "[\"sysbridge@psantoss26\", \"capturas@sysbridge\"]"
 gsettings set org.gnome.shell welcome-dialog-last-shown-version "999"
 gsettings set org.gnome.desktop.interface color-scheme "${SB_TEMA:-prefer-dark}"
+gsettings --schemadir "$SB_REPO/extension/sysbridge@psantoss26/schemas" set org.gnome.shell.extensions.sysbridge clipboard-sync true
 exec gnome-shell --headless --virtual-monitor 1366x900 --no-x11 --wayland-display sbn-wl' > "$D/shell.log" 2>&1 || true
 grep -E "SBTEST|JS ERROR" "$D/shell.log" || true
 echo "capturas en $D/capturas"

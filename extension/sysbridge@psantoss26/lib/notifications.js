@@ -9,7 +9,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 
-import {pausePlayback} from './commands.js';
+import {pausePlayback, resumePlayback} from './commands.js';
 
 const {DISMISSED, REPLACED, SOURCE_CLOSED} = MessageTray.NotificationDestroyedReason;
 const PHONE_ICON = new Gio.ThemedIcon({names: ['phone-symbolic', 'smartphone-symbolic']});
@@ -102,6 +102,7 @@ export class PhoneNotifications {
             }
         });
         this._sources = new Map(); // `${device_id}\n${app}` -> MessageTray.Source
+        this._pausedForCall = new Map(); // id de la notificación de llamada -> reproductores que pausó
         this._items = new Map(); // `${device_id}\n${key}` -> item
         this._dialog = null;
     }
@@ -145,8 +146,12 @@ export class PhoneNotifications {
         n.connect('destroy', (_n, reason) => this._onDestroy(item, reason));
         source.addNotification(n);
 
-        if (!silent && !old && msg.category === 'call')
-            pausePlayback().catch(e => logError(e, 'SysBridge: no se pudo pausar la música'));
+        if (!silent && !old && msg.category === 'call') {
+            pausePlayback().then(paused => {
+                if (paused.length)
+                    this._pausedForCall.set(id, paused);
+            }).catch(e => logError(e, 'SysBridge: no se pudo pausar la música'));
+        }
     }
 
     remove(deviceId, key) {
@@ -259,6 +264,13 @@ export class PhoneNotifications {
     _onDestroy(item, reason) {
         if (this._items.get(item.id) === item)
             this._items.delete(item.id);
+        // La llamada acabó (o se quitó su aviso): vuelve la música que se pausó por ella. Si es una
+        // actualización de la misma llamada (REPLACED), todavía no.
+        const paused = this._pausedForCall.get(item.id);
+        if (paused && reason !== REPLACED) {
+            this._pausedForCall.delete(item.id);
+            resumePlayback(paused).catch(e => logError(e, 'SysBridge: no se pudo reanudar la música'));
+        }
         if (!item.handled && reason === DISMISSED && this._client)
             this._client.send({type: 'notification_dismiss', device_id: item.deviceId, key: item.key});
     }

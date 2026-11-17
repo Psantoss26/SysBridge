@@ -17,6 +17,7 @@ import {PairDialog} from './lib/pairDialog.js';
 import {PanelDock} from './lib/dock.js';
 import {VirtualInput} from './lib/input.js';
 import {MacroRunner} from './lib/macros.js';
+import {ClipboardSync} from './lib/clipboard.js';
 import {MediaWatcher} from './lib/media.js';
 import {PowerScheduler} from './lib/power.js';
 import {SysBridgeIndicator} from './lib/quickSettings.js';
@@ -79,6 +80,7 @@ export default class SysBridgeExtension extends Extension {
         this._power = new PowerScheduler();
         this._media = new MediaWatcher(msg => this.client?.send(msg));
         this._macros = new MacroRunner(list => this.client?.send({type: 'macros', macros: list}));
+        this._clipboard = new ClipboardSync(this.settings, msg => this.client?.send(msg));
         Main.wm.addKeybinding('toggle-panel', this.settings, Meta.KeyBindingFlags.NONE,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => this.openPanel());
 
@@ -97,7 +99,8 @@ export default class SysBridgeExtension extends Extension {
         this._power.destroy();
         this._media.destroy();
         this._macros.destroy();
-        this._input = this._power = this._media = this._macros = null;
+        this._clipboard.destroy();
+        this._input = this._power = this._media = this._macros = this._clipboard = null;
         this.settings.disconnect(this._settingsId);
         Main.sessionMode.disconnect(this._sessionId);
         global.display.disconnect(this._focusId);
@@ -337,7 +340,7 @@ export default class SysBridgeExtension extends Extension {
             return;
         }
         const result = await runCommand(msg.action, msg.args ?? {}, msg.device,
-            {power: this._power, macros: this._macros, media: this._media});
+            {power: this._power, macros: this._macros, media: this._media, clipboard: this._clipboard});
         this.client?.send({type: 'command_result', id: msg.id, ...result});
     }
 

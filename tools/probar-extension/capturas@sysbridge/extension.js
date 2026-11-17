@@ -2,6 +2,7 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
@@ -45,6 +46,14 @@ export default class Test extends Extension {
         const sbEarly = Main.extensionManager.lookup('sysbridge@psantoss26')?.stateObj;
         if (sbEarly?._power)
             sbEarly._power.run = action => log(`SBTEST power ejecutaría ${action}`);
+        if (GLib.getenv('SB_FASE3')) {
+            await wait(8000);
+            St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, 'copiado en el PC');
+            log('SBTEST portapapeles puesto');
+            await wait(9000);
+            log('SBTEST done');
+            return;
+        }
         if (GLib.getenv('SB_FASE2')) {
             await this._fase2(sbEarly);
             return;

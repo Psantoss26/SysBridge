@@ -71,6 +71,25 @@ async def fase2(d, phone):
     print("FASE2 fin", flush=True)
 
 
+async def fase3(d, phone):
+    """Portapapeles: lo que copia el PC llega; lo que manda el móvil no vuelve."""
+    while d.extension() is None:
+        await asyncio.sleep(0.2)
+    got = []
+    t0 = asyncio.get_running_loop().time()
+    while asyncio.get_running_loop().time() - t0 < 14:
+        try:
+            ev = await phone.wait_event("clipboard", timeout=1)
+            got.append(ev["text"])
+            print("FASE3 clipboard", ev["text"], flush=True)
+            if ev["text"] == "copiado en el PC":
+                print("FASE3 mando desde el móvil", await phone.command("clipboard_set", {"text": "desde el móvil"}), flush=True)
+        except asyncio.TimeoutError:
+            pass
+    print("FASE3 eco", "desde el móvil" in got, flush=True)
+    print("FASE3 fin", flush=True)
+
+
 async def main():
     d = Daemon(owner=os.environ["USER"], state_dir=S / "dstate", runtime_dir=runtime, port=52626, bind="127.0.0.1",
                pam_uids={os.getuid()})
@@ -80,7 +99,7 @@ async def main():
     for name, batt in (("Pixel 9", 77), ("Galaxy Tab", 31)):
         uri = d.pairing.start()["uri"]
         # El Pixel comparte pantalla: manda el clip de prueba en bucle a 30 fps.
-        p = FakePhone(quiet=True, capabilities=("ring", "share", "files", "screen") if name == "Pixel 9"
+        p = FakePhone(quiet=True, capabilities=("ring", "share", "files", "screen", "clipboard") if name == "Pixel 9"
                       else ("ring", "share", "files"))
         await p.pair(uri, name=name)
         await p.login("127.0.0.1")
@@ -92,6 +111,8 @@ async def main():
     asyncio.create_task(loop_clip(phones[0], clip))
     if os.environ.get("SB_FASE2"):
         asyncio.create_task(fase2(d, phones[0]))
+    if os.environ.get("SB_FASE3"):
+        asyncio.create_task(fase3(d, phones[0]))
     print("listo", flush=True)
     while True:
         await asyncio.sleep(15)

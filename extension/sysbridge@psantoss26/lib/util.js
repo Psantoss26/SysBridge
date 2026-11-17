@@ -19,6 +19,9 @@ export const PERMISSIONS = [
     ['power_off', 'Apagar y reiniciar', 'Apagar, reiniciar, hibernar o cerrar sesión (con 10 s para cancelar)'],
     ['processes', 'Cerrar procesos', 'Cerrar programas de la lista de procesos'],
     ['macros', 'Macros', 'Lanzar las macros definidas en la pestaña Macros'],
+    ['sms', 'Mensajes (SMS)', 'Ver y mandar SMS del móvil desde el panel'],
+    ['contacts', 'Contactos', 'Buscar en los contactos del móvil'],
+    ['clipboard_sync', 'Portapapeles automático', 'Recibir lo que copias en el PC'],
 ];
 
 export function batteryText(phone) {

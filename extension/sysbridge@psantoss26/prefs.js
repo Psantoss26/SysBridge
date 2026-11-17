@@ -544,6 +544,16 @@ export default class SysBridgePreferences extends ExtensionPreferences {
         bar.add(battery);
         page.add(bar);
 
+        const clip = new Adw.PreferencesGroup({title: 'Portapapeles'});
+        const clipSync = new Adw.SwitchRow({
+            title: 'Mandar al móvil lo que copies',
+            subtitle: 'Aparece en el portapapeles del móvil al momento. Las contraseñas de los gestores no se mandan. ' +
+                'Hace falta el permiso «Portapapeles automático» del móvil.',
+        });
+        this._settings.bind('clipboard-sync', clipSync, 'active', Gio.SettingsBindFlags.DEFAULT);
+        clip.add(clipSync);
+        page.add(clip);
+
         const files = new Adw.PreferencesGroup({title: 'Archivos'});
         const folder = new Adw.ActionRow({title: 'Carpeta para lo recibido'});
         const sync = () => {

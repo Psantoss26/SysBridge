@@ -245,6 +245,9 @@ PERMISOS = {
     "power_off": "apagar, reiniciar, hibernar y cerrar sesión",
     "processes": "cerrar procesos",
     "macros": "lanzar macros",
+    "sms": "ver y mandar SMS desde el PC",
+    "contacts": "buscar en los contactos",
+    "clipboard_sync": "recibir el portapapeles del PC",
 }
 
 
