@@ -41,7 +41,7 @@ Métodos, su permiso en el PC y la capacidad que tiene que declarar el móvil:
 
 | método | params | data | permiso / capacidad |
 |---|---|---|---|
-| `sms_threads` | `limit?` (≤ 100) | `threads: [{thread_id, address, name?, snippet, date, unread, sent}]` | `sms` / `sms` |
+| `sms_threads` | `limit?` (≤ 100) | `threads: [{thread_id, address, name?, snippet, date, unread, out}]` | `sms` / `sms` |
 | `sms_messages` | `thread_id`, `before?` (ms), `limit?` (≤ 200) | `messages: [{id, address, body, date, out, read}]` (viejo → nuevo) | `sms` / `sms` |
 | `sms_send` | `address`, `body` (≤ 2000) | `{}` | `sms` / `sms` |
 | `contacts_search` | `query` (1–60) | `contacts: [{name, numbers: [..]}]` (≤ 20) | `contacts` / `contacts` |
@@ -78,3 +78,22 @@ del móvil para no devolverlo.
 - App: `comm/Sms.kt`, `comm/Contacts.kt`, `comm/Rpc.kt`, receptor de SMS, mosaico **Enviar
   portapapeles**, sección **Comunicación** en Ajustes.
 - Panel: pestaña **Mensajes** (`desktop/sysbridge_panel/messages.py`).
+
+## Estado al terminar (2026-11-17)
+
+| Parte | Cómo se probó |
+|---|---|
+| Daemon (`rpc.py`, `clipboard.py`, permisos) | `tests/test_comm.py` (6): ida y vuelta, errores (sin móvil, sin capacidad, método o parámetros malos, sin permiso, tiempo agotado, varios móviles), el móvil que se va a mitad, eventos solo con permiso, portapapeles solo desde la extensión y con permiso |
+| Extensión | Shell anidado: copiar en el PC llega al móvil simulado; lo que manda el móvil no vuelve |
+| Panel | `tests/test_panel_rpc.py` contra el daemon real; en el Shell anidado, lista de conversaciones y una conversación abierta con un clic virtual |
+| App | Compila, lint sin avisos nuevos, captura de Ajustes → Comunicación. **Sin probar en un móvil**: lectura de SMS y contactos, enviar, el receptor de SMS y el mosaico del portapapeles necesitan Android de verdad |
+
+Decisiones al hacerlo:
+
+- Las llamadas no llevan una función aparte: la notificación de la app de teléfono ya llega con
+  Contestar/Rechazar y el nombre. Lo nuevo es reanudar la música al acabar *(mi decisión)*.
+- Del móvil al PC no hay portapapeles automático: Android 10+ no deja leerlo en segundo plano. Hay
+  mosaico y Compartir.
+- Al no ser la app de SMS predeterminada, Android guarda él mismo los enviados en «Enviados».
+
+Falta: MMS (fotos), marcar como leído desde el PC, y probarlo todo en el móvil real.

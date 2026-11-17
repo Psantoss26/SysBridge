@@ -5,6 +5,8 @@
 > [specs/2026-11-17-espejo-design.md](../specs/2026-11-17-espejo-design.md).
 > Fase 2 construida y probada en el PC (daemon, extensión en un Shell anidado, capturas de la app);
 > falta el móvil real. Ver [specs/2026-11-17-control-pc-design.md](../specs/2026-11-17-control-pc-design.md).
+> Fase 3 construida y probada en el PC; falta el móvil real. Ver
+> [specs/2026-11-17-comunicacion-design.md](../specs/2026-11-17-comunicacion-design.md).
 > Detalle, decisiones y lo que queda en
 > [specs/2026-11-17-fase0-cimientos.md](../specs/2026-11-17-fase0-cimientos.md).
 

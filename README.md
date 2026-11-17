@@ -12,14 +12,22 @@ Links an Android phone to an Ubuntu/GNOME PC over the local network (or Tailscal
   **macros** (fixed commands you define on the PC) and closing a process from the process list.
 - **Phone notifications on the PC** (optional): they show up in GNOME's notification list, one
   entry per app, with their actions and quick replies; closing one on the PC closes it on the phone.
-  An incoming call pauses whatever is playing on the PC.
+  An incoming call pauses whatever is playing on the PC, and when it ends only what was paused
+  resumes.
+- **SMS on the PC** (optional, off on the phone by default): the panel's **Mensajes** tab lists the
+  phone's conversations, opens one, replies, and writes new messages (searching the phone's
+  contacts). New SMS show up at once.
+- **Clipboard sync** (optional): what you copy on the PC lands on the phone's clipboard
+  (password-manager secrets are never sent). From the phone, the **Enviar portapapeles** tile or
+  Share.
 - **Phone in Quick Settings**: a *Móviles* button with the battery and connection, and a menu to
   ring the phone, send it the clipboard (link or text) or files. The top bar shows the phone icon
   and battery only while a phone is connected. Notices when the phone reaches 80 % and 100 % while
   charging, and when it drops to 15 %.
 - **Preferences** (Extensions → SysBridge, or *Ajustes de SysBridge* in the menu): QR pairing,
   rename or unpair each phone, its permissions, which phone apps may show notifications, banners
-  on or off, the folder for received files and the shortcut for the phone panel.
+  on or off, automatic clipboard to the phone, the folder for received files, docking and the
+  shortcut for the phone panel, and the **Macros** editor.
 - **Files both ways**: share any files from the phone and they land in `~/Descargas`; send files from
   Quick Settings or the CLI and they land in the phone's `Download/SysBridge`. No cloud, no cable.
 - **The phone's screen on the PC, live, and control it** (no ADB, no cable): the desktop panel shows
@@ -31,8 +39,8 @@ Links an Android phone to an Ubuntu/GNOME PC over the local network (or Tailscal
   it): docked to the right edge, above other windows, on every workspace. Tab **Móvil**: battery
   and connection, ring it, send it the clipboard, send files by picking or dragging them onto the
   window (progress, cancel). Tab **Pantalla**: the live screen, with Back/Home/Recents, quality
-  (720p, 1080p, 60 fps), screenshot to *Imágenes* and stop. With several phones, a selector at the
-  top.
+  (720p, 1080p, 60 fps), screenshot to *Imágenes* and stop. Tab **Mensajes**: the phone's SMS.
+  With several phones, a selector at the top. `sysbridge-panel --pantalla` / `--mensajes` open a tab.
 - **Unlock with the phone's fingerprint** (optional): the login/unlock screen asks the phone, which
   signs the request with a key that only works after a strong biometric check.
 
@@ -150,7 +158,11 @@ language: Spanish by default, English when the phone is in English.
   when the PC looks for it (5–120 s, 30 by default), with a test button.
 - If a permission the connection needs is missing (notifications, running in the background), the
   PC section says so and **Revisar** opens the list.
-- Quick Settings tiles: **Bloquear PC** and **Buscar PC**.
+- **Ajustes → Comunicación**: *Mensajes en el PC* and *Contactos en el PC* (off by default; switching
+  them on asks for Android's SMS or contacts permission) and *Recibir el portapapeles del PC*.
+- Quick Settings tiles: **Bloquear PC**, **Buscar PC** and **Enviar portapapeles** (Android only lets
+  an app read the clipboard while it is in front, so the tile opens an invisible screen for an
+  instant).
 - Share sheet → **Enviar al PC**: a link opens in the PC's browser; other text goes to its clipboard.
   Files (one or several, from any app) go to the PC's downloads folder, with a progress notification.
 - Files sent from the PC are saved in `Download/SysBridge`, with progress while they arrive and
@@ -191,6 +203,9 @@ Android may drop the connection while the screen is off.
   live. The PC service relays the video without decoding it and validates every input message;
   when the stream ends, any finger still "down" is lifted. Apps that block screenshots
   (`FLAG_SECURE`, e.g. banking) show up black.
+- **SMS and contacts**: the PC only gets them if the phone has *Mensajes en el PC* / *Contactos en el
+  PC* on, Android's permission is granted, and the PC has the `sms` / `contacts` permission for that
+  phone. The clipboard sent from the PC skips anything marked as a password-manager secret.
 - **Mouse, keyboard and power**: nothing is typed or clicked while the session is locked; when the
   phone disconnects or loses the permission, every key and button it held is released. Power
   actions show a 10 s notice on the PC with **Cancelar**. Macros are fixed `argv` lists in
@@ -214,7 +229,7 @@ Things to know:
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v           # 80 tests: end-to-end with a simulated phone, streams, control, and the panel
+python3 -m unittest discover -s tests -v           # 87 tests: end-to-end with a simulated phone, streams, control, messages, and the panel
 python3 daemon/sysbridged --owner "$USER" --config /dev/null --dev \
     --state-dir /tmp/sysbridge-state --runtime-dir "$XDG_RUNTIME_DIR/sysbridge-dev" --port 52626
 SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" cli/sysbridge emparejar
@@ -268,7 +283,8 @@ The full plan is in [docs/superpowers/plans/2026-11-17-hoja-de-ruta.md](docs/sup
 2. **Control the PC from the phone** (built; waiting for a test on a real phone): touchpad and
    keyboard, full media controls, presenter remote, power off/restart, Wake-on-LAN, macros, closing
    processes.
-3. **Communication**: clipboard sync, SMS, calls, contacts.
+3. **Communication** (built; waiting for a test on a real phone): clipboard sync, SMS in the panel,
+   music resumes after a call, contacts. MMS (pictures) are next.
 4. **Files and media**: browse the phone from the PC, recent photos, folders, resume, phone camera as
    a webcam.
 5. **Automation**: proximity lock, several PCs, Android widgets, history.
