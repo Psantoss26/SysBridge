@@ -53,3 +53,22 @@ Peticiones nuevas por el canal `rpc` de la fase 3:
 `./instalar.sh --webcam` instala `v4l2loopback-dkms` y deja configurado un dispositivo
 `/dev/video42` llamado **SysBridge** (`exclusive_caps=1`, para que Chrome lo vea). El panel lo busca
 por nombre; si no está, enseña solo la vista previa y explica cómo activarlo.
+
+## Estado al terminar (2026-11-17)
+
+| Parte | Cómo se probó |
+|---|---|
+| Daemon | `tests/test_comm.py`: validación de rutas (sin `..`, nunca borrar la raíz, nombres sin `/`), y el stream de cámara (lado, capacidad y permiso) |
+| App | Compila, lint sin avisos nuevos (se tuvo en cuenta el acceso parcial a fotos de Android 14). **Sin probar en un móvil**: explorador, galería y Camera2 solo existen en Android de verdad |
+| Panel | Shell anidado con un móvil simulado: carpetas con miniaturas y menú, cuadrícula de fotos (marca de vídeo) y la ventana de la webcam con el vídeo en directo |
+| PC | CLI y panel mandan carpetas (`tests/test_sysbridge.py`, `tests/test_panel.py`); script de Nautilus; `instalar.sh --webcam` revisado (`bash -n`) pero no ejecutado aquí: cargar el módulo pide sudo |
+
+Encontrado y arreglado de paso: al bajar un archivo, la app cerraba la conexión antes de que el PC
+leyera el resultado; con TLS 1.3 eso podía acabar en RST y el PC decía «El móvil no está conectado»
+aunque el archivo hubiera llegado (1 de cada 4 vueltas de `:core:test`). Ahora espera a que cierre el PC.
+
+Cambios respecto al diseño: las pestañas del panel pasan abajo (icono y nombre) para que quepan cuatro;
+la ventana de la webcam se coloca a la izquierda del panel acoplado.
+
+Falta: reanudar transferencias cortadas, elegir la carpeta de destino en el móvil, y probarlo en el
+móvil real (incluida la orientación de la cámara: sale apaisada, como una webcam).

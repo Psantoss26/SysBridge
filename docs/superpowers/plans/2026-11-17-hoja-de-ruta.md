@@ -7,6 +7,8 @@
 > falta el móvil real. Ver [specs/2026-11-17-control-pc-design.md](../specs/2026-11-17-control-pc-design.md).
 > Fase 3 construida y probada en el PC; falta el móvil real. Ver
 > [specs/2026-11-17-comunicacion-design.md](../specs/2026-11-17-comunicacion-design.md).
+> Fase 4 construida y probada en el PC; falta el móvil real. Ver
+> [specs/2026-11-17-archivos-multimedia-design.md](../specs/2026-11-17-archivos-multimedia-design.md).
 > Detalle, decisiones y lo que queda en
 > [specs/2026-11-17-fase0-cimientos.md](../specs/2026-11-17-fase0-cimientos.md).
 

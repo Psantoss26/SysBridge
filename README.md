@@ -29,7 +29,13 @@ Links an Android phone to an Ubuntu/GNOME PC over the local network (or Tailscal
   on or off, automatic clipboard to the phone, the folder for received files, docking and the
   shortcut for the phone panel, and the **Macros** editor.
 - **Files both ways**: share any files from the phone and they land in `~/Descargas`; send files from
-  Quick Settings or the CLI and they land in the phone's `Download/SysBridge`. No cloud, no cable.
+  Quick Settings, the panel, the CLI or Nautilus (right click → Scripts → **Enviar al móvil**) and
+  they land in the phone's `Download/SysBridge`. Whole folders work too. No cloud, no cable.
+- **Browse the phone from the PC** (optional, off on the phone by default): the panel's **Archivos**
+  tab walks the phone's storage with thumbnails, and fetches, renames or deletes files; **Fotos**
+  shows the latest photos and videos and brings any of them to the PC.
+- **The phone's camera as the PC's webcam** (optional): preview in the panel, and with
+  `./instalar.sh --webcam` a virtual camera called **SysBridge** that Meet, Zoom or OBS can use.
 - **The phone's screen on the PC, live, and control it** (no ADB, no cable): the desktop panel shows
   the phone's screen docked to the right edge of the desktop. Mouse and keyboard drive the phone:
   click to tap, drag to swipe, hold for a long press, wheel to scroll, right click = Back, middle
@@ -39,8 +45,10 @@ Links an Android phone to an Ubuntu/GNOME PC over the local network (or Tailscal
   it): docked to the right edge, above other windows, on every workspace. Tab **Móvil**: battery
   and connection, ring it, send it the clipboard, send files by picking or dragging them onto the
   window (progress, cancel). Tab **Pantalla**: the live screen, with Back/Home/Recents, quality
-  (720p, 1080p, 60 fps), screenshot to *Imágenes* and stop. Tab **Mensajes**: the phone's SMS.
-  With several phones, a selector at the top. `sysbridge-panel --pantalla` / `--mensajes` open a tab.
+  (720p, 1080p, 60 fps), screenshot to *Imágenes* and stop. Tab **Mensajes**: the phone's SMS. Tab
+  **Archivos**: the phone's folders and photos. **Usar la cámara como webcam** (tab Móvil) opens the
+  camera window. With several phones, a selector at the top. `sysbridge-panel --pantalla`,
+  `--mensajes`, `--archivos` and `--webcam` open each part.
 - **Unlock with the phone's fingerprint** (optional): the login/unlock screen asks the phone, which
   signs the request with a key that only works after a strong biometric check.
 
@@ -87,6 +95,15 @@ To also enable fingerprint unlock (only useful once the app exists):
 This adds one line before `@include common-auth` in `/etc/pam.d/gdm-password` and keeps a copy in
 `gdm-password.sysbridge-backup`.
 
+To use the phone's camera as a webcam in other apps:
+
+```bash
+./instalar.sh --webcam
+```
+
+This installs `v4l2loopback-dkms` if needed and sets up `/dev/video42`, called **SysBridge**, loaded
+at boot.
+
 Uninstall with `./desinstalar.sh`. Add `--purgar` to also delete the PC identity and pairings.
 
 ## Use
@@ -98,8 +115,9 @@ Uninstall with `./desinstalar.sh`. Add `--purgar` to also delete the PC identity
 - `sysbridge enviar https://…` (or `sysbridge enviar some text`, or `echo … | sysbridge enviar`) sends a
   link or text to the phone. It arrives as a notification with **Abrir**/**Copiar**; nothing opens
   by itself. `--movil <name|id>` picks one phone when several are connected.
-- `sysbridge enviar-archivo foto.jpg informe.pdf` (or Quick Settings → **Móviles** → **Enviar archivos…**) sends files to
-  the phone, one at a time, with progress. `--movil` works here too.
+- `sysbridge enviar-archivo foto.jpg informe.pdf ~/Fotos/viaje` (or Quick Settings → **Móviles** →
+  **Enviar archivos…**) sends files to the phone, one at a time, with progress; a folder sends all
+  its files (no hidden ones, at most 1000). `--movil` works here too.
 - Files shared from the phone are saved in your downloads folder (`~/Descargas`), or in the folder
   chosen in the preferences. A file never
   overwrites another (`foto (1).jpg`), and a half-received one stays hidden as `.sysbridge-*.part`
@@ -158,6 +176,10 @@ language: Spanish by default, English when the phone is in English.
   when the PC looks for it (5–120 s, 30 by default), with a test button.
 - If a permission the connection needs is missing (notifications, running in the background), the
   PC section says so and **Revisar** opens the list.
+- **Ajustes → Archivos, fotos y cámara**: *Archivos del móvil en el PC* (Android asks for "All files
+  access"; the PC never sees other apps' private `Android/data`), *Fotos en el PC* (photos and
+  videos; on Android 14 you may allow only some) and *Cámara como webcam del PC* (a notice to accept
+  each time, and an ongoing notification with **Detener**). All off by default.
 - **Ajustes → Comunicación**: *Mensajes en el PC* and *Contactos en el PC* (off by default; switching
   them on asks for Android's SMS or contacts permission) and *Recibir el portapapeles del PC*.
 - Quick Settings tiles: **Bloquear PC**, **Buscar PC** and **Enviar portapapeles** (Android only lets
@@ -203,6 +225,9 @@ Android may drop the connection while the screen is off.
   live. The PC service relays the video without decoding it and validates every input message;
   when the stream ends, any finger still "down" is lifted. Apps that block screenshots
   (`FLAG_SECURE`, e.g. banking) show up black.
+- **Phone files, photos and camera**: each needs its switch on the phone, Android's permission and
+  the PC permission (`phone_files`, `gallery`, `camera`). Paths are relative to the shared storage and
+  checked again on the phone after resolving links. Deleting asks first on the PC; there is no trash.
 - **SMS and contacts**: the PC only gets them if the phone has *Mensajes en el PC* / *Contactos en el
   PC* on, Android's permission is granted, and the PC has the `sms` / `contacts` permission for that
   phone. The clipboard sent from the PC skips anything marked as a password-manager secret.
@@ -229,7 +254,7 @@ Things to know:
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v           # 87 tests: end-to-end with a simulated phone, streams, control, messages, and the panel
+python3 -m unittest discover -s tests -v           # 89 tests: end-to-end with a simulated phone, streams, control, messages, files, and the panel
 python3 daemon/sysbridged --owner "$USER" --config /dev/null --dev \
     --state-dir /tmp/sysbridge-state --runtime-dir "$XDG_RUNTIME_DIR/sysbridge-dev" --port 52626
 SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" cli/sysbridge emparejar
@@ -285,8 +310,8 @@ The full plan is in [docs/superpowers/plans/2026-11-17-hoja-de-ruta.md](docs/sup
    processes.
 3. **Communication** (built; waiting for a test on a real phone): clipboard sync, SMS in the panel,
    music resumes after a call, contacts. MMS (pictures) are next.
-4. **Files and media**: browse the phone from the PC, recent photos, folders, resume, phone camera as
-   a webcam.
+4. **Files and media** (built; waiting for a test on a real phone): browse the phone from the PC,
+   recent photos, folders, Nautilus, phone camera as a webcam. Resuming cut transfers is next.
 5. **Automation**: proximity lock, several PCs, Android widgets, history.
 6. **Quality and packaging**: tests, `.deb`, signed release APK.
 
