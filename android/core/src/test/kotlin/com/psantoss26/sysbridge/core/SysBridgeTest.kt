@@ -195,6 +195,83 @@ class SysBridgeIntegrationTest {
         assertEquals("unknown_device", gone.code)
     }
 
+    /** El panel en la JVM: stream.sock, primero líneas y luego paquetes binarios. */
+    class Panel(path: Path) {
+        private val ch = SocketChannel.open(StandardProtocolFamily.UNIX).apply { connect(UnixDomainSocketAddress.of(path)) }
+        private val input = java.io.DataInputStream(Channels.newInputStream(ch).buffered())
+
+        fun send(msg: JsonObject) {
+            ch.write(ByteBuffer.wrap((msg.toString() + "\n").toByteArray()))
+        }
+
+        fun line(): JsonObject {
+            val buf = ByteArrayOutputStream()
+            while (true) {
+                val b = input.read()
+                check(b >= 0) { "panel cerrado" }
+                if (b == '\n'.code) break
+                buf.write(b)
+            }
+            return Json.parseToJsonElement(buf.toString(Charsets.UTF_8)).jsonObject
+        }
+
+        fun packet(): Pair<Int, ByteArray> {
+            val type = input.readUnsignedByte()
+            input.readUnsignedByte()
+            input.readLong()
+            val data = ByteArray(input.readInt())
+            input.readFully(data)
+            return type to data
+        }
+
+        fun close() = ch.close()
+    }
+
+    @Test
+    fun screenStreamEndToEnd() = runBlocking {
+        val info = PairInfo.parse(pairUri())
+        val session = withTimeout(10_000) {
+            SysBridge.pair(info, device, SoftSigner(), null, "test", hosts = listOf("127.0.0.1"), capabilities = listOf("ring", "screen"))
+        }
+        assertTrue("streams" in session.capabilities && "channels" in session.capabilities, "${session.capabilities}")
+        agent.wait("paired")
+        val inbox = Channel<JsonObject>(Channel.UNLIMITED)
+        scope.launch { runCatching { session.run { inbox.send(it) } } }
+
+        val panel = withContext(Dispatchers.IO) { Panel(runtime.resolve("stream.sock")) }
+        panel.send(buildJsonObject { put("type", "stream_open"); put("max_size", 720); put("fps", 24) })
+        val req = StreamRequest.parse(withTimeout(5_000) { inbox.receiveType("stream_request") })!!
+        assertEquals(Triple("screen", 720, 24), Triple(req.kind, req.maxSize, req.fps))
+        assertEquals("stream_waiting", withContext(Dispatchers.IO) { panel.line() }.type)
+
+        val channel = withContext(Dispatchers.IO) { StreamChannel.open(session.server, session.host, req) }
+        assertEquals("stream_started", withContext(Dispatchers.IO) { panel.line() }.type)
+        channel.sendMeta(buildJsonObject { put("codec", "h264"); put("width", 720); put("height", 1600); put("control", true) })
+        val frame = Random.nextBytes(300_000)
+        channel.sendVideo(frame, 0, frame.size, key = true, config = false, ptsUs = 1234)
+        withContext(Dispatchers.IO) {
+            val (t0, meta) = panel.packet()
+            assertEquals(StreamChannel.META, t0)
+            assertEquals(1600, Json.parseToJsonElement(meta.decodeToString()).jsonObject.int("height"))
+            val (t1, video) = panel.packet()
+            assertEquals(StreamChannel.VIDEO, t1)
+            assertContentEquals(frame, video)
+        }
+
+        // La entrada del panel llega al móvil, validada por el daemon.
+        panel.send(buildJsonObject { put("type", "input"); put("kind", "down"); put("x", 0.25); put("y", 0.5) })
+        panel.send(buildJsonObject { put("type", "input"); put("kind", "key"); put("key", "rm") })
+        panel.send(buildJsonObject { put("type", "input"); put("kind", "key"); put("key", "home") })
+        withContext(Dispatchers.IO) {
+            assertEquals(StreamCommand.Pointer("down", 0.25f, 0.5f), channel.nextCommand())
+            assertEquals(StreamCommand.Key("home"), channel.nextCommand())
+        }
+        // El panel se va: el canal se cierra y el móvil deja de compartir.
+        panel.close()
+        assertEquals(null, withContext(Dispatchers.IO) { channel.nextCommand() })
+        channel.close()
+    }
+
     @Test
     fun capabilitiesPermissionsShareAndDedup() = runBlocking {
         val info = PairInfo.parse(pairUri())
