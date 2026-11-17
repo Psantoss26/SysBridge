@@ -22,7 +22,43 @@ MESSAGES = [
 ]
 
 
+def _thumb(color):
+    """Miniatura JPEG en base64 de un color (para no depender de fotos reales)."""
+    import base64
+    import io
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (256, 256), color)
+    d = ImageDraw.Draw(im)
+    d.ellipse((60, 60, 196, 196), fill=tuple(min(255, c + 60) for c in color))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=70)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+DIRS = {
+    "": [{"name": n, "dir": True, "size": 0, "mtime": NOW} for n in ("Alarms", "DCIM", "Documents", "Download", "Music", "Pictures")],
+    "DCIM": [{"name": "Camera", "dir": True, "size": 0, "mtime": NOW}],
+    "Download": [
+        {"name": "SysBridge", "dir": True, "size": 0, "mtime": NOW},
+        {"name": "billete-tren.pdf", "dir": False, "size": 182000, "mtime": NOW - 86400000, "mime": "application/pdf"},
+        {"name": "captura.png", "dir": False, "size": 912000, "mtime": NOW - 3600000, "mime": "image/png"},
+        {"name": "notas.txt", "dir": False, "size": 2300, "mtime": NOW - 600000, "mime": "text/plain"},
+    ],
+}
+COLORS = [(52, 101, 164), (78, 154, 6), (196, 160, 0), (206, 92, 0), (117, 80, 123), (204, 0, 0), (32, 74, 135), (78, 154, 6), (143, 89, 2)]
+
+
 def sms_demo(method, params):
+    if method == "fs_list":
+        return (True, {"entries": DIRS[params["path"]]}) if params["path"] in DIRS else (False, "not_found")
+    if method == "fs_thumb":
+        return True, {"jpeg": _thumb((206, 92, 0))}
+    if method in ("fs_get", "gallery_get", "fs_rename", "fs_delete"):
+        print("FASE4", method, params, flush=True)
+        return True, {}
+    if method == "gallery_recent":
+        return True, {"items": [{"id": i, "name": f"IMG_{i}.jpg", "date": NOW - i * 3600000, "mime": "image/jpeg",
+                                 "size": 2_000_000, "video": i == 2, "thumb": _thumb(c)} for i, c in enumerate(COLORS)]}
     if method == "sms_threads":
         return True, {"threads": THREADS}
     if method == "sms_messages":
@@ -126,7 +162,7 @@ async def main():
     for name, batt in (("Pixel 9", 77), ("Galaxy Tab", 31)):
         uri = d.pairing.start()["uri"]
         # El Pixel comparte pantalla: manda el clip de prueba en bucle a 30 fps.
-        p = FakePhone(quiet=True, capabilities=("ring", "share", "files", "screen", "clipboard", "sms", "contacts") if name == "Pixel 9"
+        p = FakePhone(quiet=True, capabilities=("ring", "share", "files", "screen", "clipboard", "sms", "contacts", "fs", "gallery", "camera") if name == "Pixel 9"
                       else ("ring", "share", "files"))
         await p.pair(uri, name=name)
         await p.login("127.0.0.1")

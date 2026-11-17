@@ -37,7 +37,8 @@ ERRORS = {
     "cancelled": "Se cortó",
     "no_service": "El servicio sysbridged no está activo",
     "bad_args": "Petición no válida",
-    "forbidden": "No tienes permiso para usar SysBridge",
+    "forbidden": "Este PC no tiene permiso (actívalo en las preferencias de SysBridge)",
+    "no_permission": "Android no ha dado el permiso en el móvil",
 }
 
 
@@ -54,8 +55,9 @@ class StreamClient:
     """Callbacks (en el hilo de GTK): `on_state(state)` con "waiting" o "live", `on_meta(dict)` y
     `on_end(error|None)`. `on_video(bytes)` se llama en el hilo lector."""
 
-    def __init__(self, device_id, preset, on_state, on_meta, on_video, on_end):
+    def __init__(self, device_id, preset, on_state, on_meta, on_video, on_end, kind="screen", facing="back"):
         self._device_id = device_id
+        self._kind, self._facing = kind, facing
         self._preset = PRESETS.get(preset, PRESETS["equilibrado"])
         self._on_state, self._on_meta, self._on_video, self._on_end = on_state, on_meta, on_video, on_end
         self._sock: socket.socket | None = None
@@ -107,7 +109,9 @@ class StreamClient:
                 self._end("no_service")
                 return
             max_size, fps, bitrate = self._preset
-            msg = {"type": "stream_open", "kind": "screen", "max_size": max_size, "fps": fps, "bitrate": bitrate}
+            msg = {"type": "stream_open", "kind": self._kind, "max_size": max_size, "fps": fps, "bitrate": bitrate}
+            if self._kind == "camera":
+                msg["facing"] = self._facing
             if self._device_id:
                 msg["device_id"] = self._device_id
             s.sendall((json.dumps(msg) + "\n").encode())

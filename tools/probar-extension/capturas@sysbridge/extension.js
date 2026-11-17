@@ -47,6 +47,45 @@ export default class Test extends Extension {
         const sbEarly = Main.extensionManager.lookup('sysbridge@psantoss26')?.stateObj;
         if (sbEarly?._power)
             sbEarly._power.run = action => log(`SBTEST power ejecutaría ${action}`);
+        if (GLib.getenv('SB_ARCHIVOS')) {
+            await wait(6000);
+            Main.overview.hide();
+            const panel = `${GLib.getenv('SB_REPO')}/desktop/sysbridge-panel`;
+            Gio.Subprocess.new([panel, '--archivos'], Gio.SubprocessFlags.NONE);
+            await wait(5000);
+            const findWin = title => global.display.list_all_windows().find(w =>
+                w.get_gtk_application_id() === 'io.github.psantoss26.SysBridge' && (!title || w.get_title() === title));
+            const seat = Clutter.get_default_backend().get_default_seat();
+            const ptr = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+            const t = () => GLib.get_monotonic_time();
+            const click = async (x, y) => {
+                ptr.notify_absolute_motion(t(), x, y);
+                await wait(150);
+                ptr.notify_button(t(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+                ptr.notify_button(t(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+            };
+            const r = findWin('SysBridge').get_frame_rect();
+            log(`SBTEST ventanas ${global.display.list_all_windows().map(w => w.get_title()).join(' | ')}`);
+            // Entra en Download (cuarta carpeta).
+            await click(r.x + r.width / 2, r.y + 180 + 3 * 56);
+            await wait(2500);
+            await shot('11-carpetas');
+            await click(r.x + r.width * 0.62, r.y + 72); // «Fotos»
+            await wait(2500);
+            await shot('12-fotos');
+            Gio.Subprocess.new([panel, '--webcam'], Gio.SubprocessFlags.NONE);
+            await wait(4000);
+            const cam = findWin('Cámara del móvil');
+            log(`SBTEST ventanas ${global.display.list_all_windows().map(w => w.get_title()).join(' | ')}`);
+            const c = cam?.get_frame_rect();
+            if (c)
+                await click(c.x + c.width - 50, c.y + 24); // «Empezar»
+            await wait(4000);
+            await shot('13-webcam');
+            log(`SBTEST webcam ventana=${!!cam}`);
+            log('SBTEST done');
+            return;
+        }
         if (GLib.getenv('SB_MENSAJES')) {
             await wait(6000);
             Main.overview.hide();

@@ -39,15 +39,35 @@ def missing_text() -> str | None:
     return None
 
 
-class VideoPipeline:
-    """Una tubería por stream. `push()` se puede llamar desde cualquier hilo."""
+def webcam_device() -> str | None:
+    """La cámara virtual de v4l2loopback llamada «SysBridge» (instalar.sh --webcam), o None."""
+    import glob
+    for name_file in sorted(glob.glob("/sys/class/video4linux/video*/name")):
+        try:
+            with open(name_file, encoding="utf-8") as f:
+                if f.read().strip() == "SysBridge":
+                    return "/dev/" + name_file.split("/")[-2]
+        except OSError:
+            continue
+    return None
 
-    def __init__(self, sink_name: str = "gtk4paintablesink"):
+
+class VideoPipeline:
+    """Una tubería por stream. `push()` se puede llamar desde cualquier hilo. Con [webcam] (ruta de
+    /dev/videoN), además de verse, la imagen sale por esa cámara virtual para Meet, Zoom, OBS…"""
+
+    def __init__(self, sink_name: str = "gtk4paintablesink", webcam: str | None = None):
         chain = decoder_chain()
         self.decoder = chain.split()[0]
+        if webcam:
+            out = (f"tee name=t t. ! queue leaky=downstream max-size-buffers=2 ! {sink_name} name=sink sync=false "
+                   f"t. ! queue leaky=downstream max-size-buffers=2 ! videoconvert ! video/x-raw,format=YUY2 "
+                   f"! v4l2sink device={webcam} sync=false")
+        else:
+            out = f"{sink_name} name=sink sync=false"
         self.pipeline = Gst.parse_launch(
             f"appsrc name=src is-live=true format=time do-timestamp=true caps={CAPS} "
-            f"! h264parse ! {chain} ! videoconvert ! {sink_name} name=sink sync=false")
+            f"! h264parse ! {chain} ! videoconvert ! {out}")
         self.src = self.pipeline.get_by_name("src")
         self.sink = self.pipeline.get_by_name("sink")
 

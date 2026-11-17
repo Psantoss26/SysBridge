@@ -4,7 +4,9 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import model
 from .client import AgentClient, FileSender
+from .files_view import FilesView
 from .messages import MessagesView
+from .webcam import WebcamWindow
 from .screen import ScreenView
 
 CSS = """
@@ -50,6 +52,13 @@ CSS = """
     padding: 0 7px;
     font-weight: bold;
     font-size: smaller;
+}
+.sb-photo {
+    border-radius: 8px;
+}
+.sb-play {
+    color: white;
+    -gtk-icon-shadow: 0 1px 3px rgba(0,0,0,0.6);
 }
 .sb-drop {
     border-radius: 24px;
@@ -126,12 +135,12 @@ class PanelWindow(Adw.ApplicationWindow):
         self._views.add_titled_with_icon(self._screen_view, "pantalla", "Pantalla", "video-display-symbolic")
         self._messages = MessagesView(self._client_proxy(), self.toast)
         self._views.add_titled_with_icon(self._messages, "mensajes", "Mensajes", "mail-unread-symbolic")
+        self._files_view = FilesView(self._client_proxy(), self.toast)
+        self._views.add_titled_with_icon(self._files_view, "archivos", "Archivos", "folder-symbolic")
         self._views.connect("notify::visible-child-name", self._on_view)
-        # Las pestañas van en su propia barra: en un panel estrecho no caben en la cabecera.
-        self._switcher = Adw.InlineViewSwitcher(stack=self._views, display_mode=Adw.InlineViewSwitcherDisplayMode.BOTH,
-                                                homogeneous=True, margin_start=12, margin_end=12, margin_bottom=6,
-                                                visible=False)
-        view.add_top_bar(self._switcher)
+        # Las pestañas, abajo (icono encima del nombre): en un panel estrecho caben las cuatro.
+        self._switcher = Adw.ViewSwitcherBar(stack=self._views, reveal=False)
+        view.add_bottom_bar(self._switcher)
         self._stack.add_named(self._views, "phone")
         self._drop_overlay = Gtk.Overlay(child=self._stack)
         self._drop_hint = Adw.StatusPage(icon_name="document-send-symbolic", title="Suelta para enviar al móvil",
@@ -180,6 +189,8 @@ class PanelWindow(Adw.ApplicationWindow):
                                        "document-send-symbolic", self._do_files)
         self._screen = self._action_row(actions, "Ver y controlar la pantalla", "El móvil te pedirá permiso",
                                         "video-display-symbolic", self.show_screen)
+        self._webcam_row = self._action_row(actions, "Usar la cámara como webcam", "Para videollamadas desde el PC",
+                                            "camera-web-symbolic", self.show_webcam)
         box.append(actions)
 
         self._transfer_group = Adw.PreferencesGroup(title="Enviando", visible=False)
@@ -235,7 +246,8 @@ class PanelWindow(Adw.ApplicationWindow):
         self._sync_picker()
         self._screen_view.set_device(dev if service else None)
         self._messages.set_device(dev if service else None)
-        self._switcher.set_visible(service and dev is not None)
+        self._files_view.set_device(dev if service else None)
+        self._switcher.set_reveal(bool(service and dev is not None))
         self._title.set_title(dev.get("name") or "Móvil" if service and dev and len(self._devices) == 1 else "SysBridge")
         if not service:
             self._empty.set_title("Sin servicio")
@@ -259,6 +271,7 @@ class PanelWindow(Adw.ApplicationWindow):
         self._clip.set_sensitive(connected and "share" in caps)
         self._files.set_sensitive(connected and "files" in caps and perms.get("files", True))
         self._screen.set_sensitive(connected and "screen" in caps)
+        self._webcam_row.set_sensitive(connected and "camera" in caps and perms.get("camera", True))
         self._screen.set_subtitle("El móvil te pedirá permiso" if "screen" in caps or not connected
                                   else "Actualiza la app del móvil para verla")
 
@@ -299,12 +312,23 @@ class PanelWindow(Adw.ApplicationWindow):
                 win._client.request(*a)
         return Proxy()
 
+    def show_webcam(self):
+        win = getattr(self, "_webcam", None)
+        if win is None or not win.get_visible():
+            win = self._webcam = WebcamWindow(self, self._device_id)
+        win.present()
+
+    def show_files(self):
+        self._views.set_visible_child_name("archivos")
+
     def show_messages(self):
         self._views.set_visible_child_name("mensajes")
 
     def _on_view(self, *_):
         if self._views.get_visible_child_name() == "mensajes":
             self._messages.shown()
+        if self._views.get_visible_child_name() == "archivos":
+            self._files_view.shown()
         # Fuera de la pestaña no se gasta red ni batería del móvil.
         if self._views.get_visible_child_name() != "pantalla" and self._screen_view.running:
             self._screen_view.stop()

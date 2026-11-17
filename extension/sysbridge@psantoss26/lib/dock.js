@@ -16,8 +16,9 @@ export function dockWidth(workHeight) {
     return Math.max(360, Math.min(560, Math.round(workHeight * 0.46)));
 }
 
+// La ventana principal del panel; sus diálogos y la ventana de la webcam (transitorias) no se acoplan.
 function isPanel(win) {
-    return win?.get_window_type() === Meta.WindowType.NORMAL &&
+    return win?.get_window_type() === Meta.WindowType.NORMAL && !win.get_transient_for() &&
         (win.get_gtk_application_id() === WM_ID || win.get_wm_class() === WM_ID);
 }
 
@@ -64,6 +65,8 @@ export class PanelDock {
             actor.disconnect(id);
             if (isPanel(win))
                 this._dock(win);
+            else if (isPanel(win.get_transient_for()))
+                this._besidePanel(win, win.get_transient_for());
         });
     }
 
@@ -100,6 +103,18 @@ export class PanelDock {
         win.make_above();
         win.stick();
         win.move_resize_frame(true, wa.x + wa.width - width, wa.y, width, wa.height);
+    }
+
+    // Las ventanas del panel (webcam, diálogos grandes) van a su izquierda, no encima ni fuera de pantalla.
+    _besidePanel(win, panel) {
+        if (!this._settings.get_boolean('dock-panel'))
+            return;
+        const p = panel.get_frame_rect();
+        const r = win.get_frame_rect();
+        const wa = Main.layoutManager.getWorkAreaForMonitor(panel.get_monitor());
+        const x = Math.max(wa.x, p.x - r.width - 12);
+        const y = Math.max(wa.y, Math.min(p.y + 60, wa.y + wa.height - r.height));
+        win.move_frame(true, x, y);
     }
 
     // El atajo: plegar si está delante, desplegar (o abrir) si no.

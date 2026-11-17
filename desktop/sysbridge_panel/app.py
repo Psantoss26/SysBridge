@@ -23,6 +23,10 @@ class PanelApp(Adw.Application):
                              "Abrir la pantalla del móvil", None)
         self.add_main_option("mensajes", ord("m"), GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
                              "Abrir los mensajes del móvil", None)
+        self.add_main_option("archivos", ord("a"), GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
+                             "Abrir los archivos del móvil", None)
+        self.add_main_option("webcam", ord("w"), GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
+                             "Usar la cámara del móvil como webcam", None)
         for name, callback in (("preferences", self._preferences), ("about", self._about),
                                ("quit", lambda *_: self.quit())):
             action = Gio.SimpleAction.new(name, None)
@@ -43,6 +47,10 @@ class PanelApp(Adw.Application):
             self._window.show_screen()
         elif cmdline.get_options_dict().contains("mensajes"):
             self._window.show_messages()
+        elif cmdline.get_options_dict().contains("archivos"):
+            self._window.show_files()
+        elif cmdline.get_options_dict().contains("webcam"):
+            self._window.show_webcam()
         files = [cmdline.create_file_for_arg(a).get_path() for a in cmdline.get_arguments()[1:]]
         if files := [f for f in files if f]:
             self._window.send_paths(files)  # «Abrir con» o la terminal: se envían al móvil
