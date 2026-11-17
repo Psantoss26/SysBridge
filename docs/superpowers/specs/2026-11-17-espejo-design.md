@@ -136,3 +136,31 @@ daemon, se cierra todo.
 - Kotlin `:core`: el canal de stream de la app contra el daemon real y un panel simulado en la JVM.
 - Panel: la tubería GStreamer decodifica el H.264 de prueba (sin pantalla); el panel en el Shell anidado.
 - Móvil real: lo que no se puede simular (MediaProjection, accesibilidad, latencia).
+
+## Estado al terminar el primer corte (2026-11-17)
+
+Hecho y probado en el PC:
+
+| Parte | Dónde | Cómo se probó |
+|---|---|---|
+| Relé y `stream.sock` | `daemon/sysbridge/streams.py` | `tests/test_streams.py` (9): H.264 real de punta a punta, entrada validada, rechazo, errores, ocupado, tiempo agotado, panel que se va, móvil que se va, panel lento (tira y pide clave), token falso |
+| Cliente del panel | `desktop/sysbridge_panel/stream.py` | `tests/test_panel_stream.py` (3) contra el daemon real, incluido parar antes de conectar |
+| Vídeo y vista | `desktop/sysbridge_panel/video.py`, `screen.py` | GStreamer decodifica el clip por `appsrc` (VA-API y software); en el Shell anidado se ve el vídeo del móvil simulado |
+| Acoplado y atajo | `extension/…/lib/dock.js` | Shell anidado: borde derecho, alto completo, encima y en todos los escritorios; el atajo pliega y despliega |
+| Canal en la app | `android/core/…/Streams.kt` | `:core:test`: la app contra el daemon real y un panel en la JVM; validación de órdenes |
+| Captura y control | `android/app/…/mirror/` | Compila, lint sin errores, capturas de Ajustes. **Sin probar en un móvil**: MediaProjection, codificador, gestos y teclado solo existen en Android de verdad |
+
+Cambios respecto al diseño:
+
+- El ancho del panel acoplado no sale de la relación de aspecto del móvil, sino del alto de la
+  pantalla (46 %, entre 360 y 560 px) *(mi decisión)*: no hace falta canal entre el panel y la
+  extensión, y el vídeo se ajusta dentro.
+- El atajo pasa a **Super+Alt+P** (Super+P es de GNOME) y además **pliega** el panel (lo minimiza).
+- Girar no reabre la proyección: se redimensiona la misma VirtualDisplay, porque Android 14 solo deja
+  crear una por MediaProjection.
+- La app siempre declara `screen`: si la persona no lo ha permitido, contesta `disabled` y el panel
+  explica dónde activarlo, en vez de ocultar la opción.
+
+Lo que hay que mirar en el móvil real: latencia (objetivo < 150 ms), arrastres largos (que los
+trazos continuados no se corten), teclado en Android 11–12, giro, `FLAG_SECURE`, Detener, y que nada
+se quede pulsado al cortar la Wi-Fi.

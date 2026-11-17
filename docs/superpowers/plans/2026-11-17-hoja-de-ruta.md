@@ -1,6 +1,8 @@
 # SysBridge: hoja de ruta completa (espejo del móvil + funciones nuevas + rediseño)
 
-> **Estado (2026-11-17):** fase 0 casi cerrada: puntos 2–6 hechos, falta probar en el móvil real.
+> **Estado (2026-11-17):** fase 0 casi cerrada (puntos 2–6 hechos, falta probar en el móvil real).
+> Fase 1 construida y probada en el PC con un móvil simulado; falta el móvil real. Ver
+> [specs/2026-11-17-espejo-design.md](../specs/2026-11-17-espejo-design.md).
 > Detalle, decisiones y lo que queda en
 > [specs/2026-11-17-fase0-cimientos.md](../specs/2026-11-17-fase0-cimientos.md).
 

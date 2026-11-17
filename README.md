@@ -18,10 +18,17 @@ Links an Android phone to an Ubuntu/GNOME PC over the local network (or Tailscal
   on or off, the folder for received files and the shortcut for the phone panel.
 - **Files both ways**: share any files from the phone and they land in `~/Descargas`; send files from
   Quick Settings or the CLI and they land in the phone's `Download/SysBridge`. No cloud, no cable.
-- **Desktop panel** (`sysbridge-panel`, or *SysBridge* in the app grid, or Super+Alt+P): a narrow
-  GTK window with the phone's battery and connection, ring it, send it the clipboard, and send files
-  by picking or dragging them onto the window, with progress and cancel. With several phones, a
-  selector at the top. It is where the phone's live screen will appear (see the roadmap).
+- **The phone's screen on the PC, live, and control it** (no ADB, no cable): the desktop panel shows
+  the phone's screen docked to the right edge of the desktop. Mouse and keyboard drive the phone:
+  click to tap, drag to swipe, hold for a long press, wheel to scroll, right click = Back, middle
+  click = Home, typing and Ctrl+V go to the focused field. The phone decides: two switches in the
+  app, off by default, and Android asks every time sharing starts.
+- **Desktop panel** (`sysbridge-panel`, *SysBridge* in the app grid, or Super+Alt+P to open/fold
+  it): docked to the right edge, above other windows, on every workspace. Tab **Móvil**: battery
+  and connection, ring it, send it the clipboard, send files by picking or dragging them onto the
+  window (progress, cancel). Tab **Pantalla**: the live screen, with Back/Home/Recents, quality
+  (720p, 1080p, 60 fps), screenshot to *Imágenes* and stop. With several phones, a selector at the
+  top.
 - **Unlock with the phone's fingerprint** (optional): the login/unlock screen asks the phone, which
   signs the request with a key that only works after a strong biometric check.
 
@@ -117,6 +124,12 @@ language: Spanish by default, English when the phone is in English.
   and change as soon as the PC changes them.
 - **Archivos**: **Elegir archivos** sends files to the PC's downloads folder; below, the files
   received from the PC (in `Download/SysBridge`), newest first, tap to open.
+- **Ajustes → Pantalla en el PC**: *Permitir ver la pantalla desde el PC* and *Permitir
+  controlarlo*, both off by default. Control also needs the **SysBridge: control desde el PC**
+  accessibility service (the row opens Android's accessibility settings). When the PC asks, a
+  notice says so; **Compartir** opens Android's screen-recording prompt. While sharing, an ongoing
+  notification has **Detener**. Typing on the PC needs Android 13 or later for keys like Enter and
+  arrows; on 11–12, text and Enter/Backspace work in most fields.
 - **Ajustes**: the paired PC (name, user, address, status, fingerprint unlock) and **Olvidar este
   PC**, which unpairs on both sides and deletes the phone's keys; the permissions the app needs,
   each with why and whether it is granted (tap to change it); how long and how loud the phone rings
@@ -158,6 +171,12 @@ Android may drop the connection while the screen is off.
   sandboxing, and the PAM socket accepts only root.
 - **Commands** that act on the desktop (opening links, clipboard) are refused while the session is
   locked. Only `http`/`https` links are opened.
+- **Screen**: the phone shares only after the person allows it in the app *and* accepts Android's
+  prompt for that session; an ongoing notification says it is being shared, with **Detener**.
+  Control needs a second switch and the accessibility service, which acts only while a stream is
+  live. The PC service relays the video without decoding it and validates every input message;
+  when the stream ends, any finger still "down" is lifted. Apps that block screenshots
+  (`FLAG_SECURE`, e.g. banking) show up black.
 - **Files**: the service still cannot open anything in your home folder. The extension or the CLI
   opens each file and hands the open descriptor to the service over `files.sock`. Names coming from
   the other side are stripped of paths, control characters and leading dots. Every file is checked
@@ -175,7 +194,7 @@ Things to know:
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v           # 61 tests: end-to-end with a simulated phone, and the panel logic
+python3 -m unittest discover -s tests -v           # 73 tests: end-to-end with a simulated phone, streams, and the panel
 python3 daemon/sysbridged --owner "$USER" --config /dev/null --dev \
     --state-dir /tmp/sysbridge-state --runtime-dir "$XDG_RUNTIME_DIR/sysbridge-dev" --port 52626
 SYSBRIDGE_RUNTIME_DIR="$XDG_RUNTIME_DIR/sysbridge-dev" cli/sysbridge emparejar
@@ -223,8 +242,9 @@ The full plan is in [docs/superpowers/plans/2026-11-17-hoja-de-ruta.md](docs/sup
 0. **Foundations** (in progress): test the app on a real phone; daemon split by feature and a common
    data channel (done); extension in Quick Settings with preferences (done); desktop panel (first
    version done); Android app with navigation, settings and a permissions screen.
-1. **The phone on the PC**: its live screen in the docked panel, controlled with mouse and keyboard
-   (MediaProjection + H.264 over the paired link, and an accessibility service; no ADB).
+1. **The phone on the PC** (built; waiting for a test on a real phone): its live screen in the docked
+   panel, controlled with mouse and keyboard (MediaProjection + H.264 over the paired link, and an
+   accessibility service; no ADB). Next: the phone's audio.
 2. **Control the PC from the phone**: touchpad and keyboard, full media controls, presenter remote,
    power off/restart, Wake-on-LAN, macros.
 3. **Communication**: clipboard sync, SMS, calls, contacts.

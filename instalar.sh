@@ -30,9 +30,11 @@ paso() { printf '\n\033[1m→ %s\033[0m\n' "$*"; }
 
 paso "Dependencias"
 faltan=()
-# Las de la segunda línea son del panel de escritorio (GTK 4 + libadwaita).
+# Las demás son del panel de escritorio: GTK 4 + libadwaita, y GStreamer para la pantalla del móvil
+# (la decodificación por hardware, VA-API, está en gstreamer1.0-plugins-extra y es opcional).
 for p in python3 python3-psutil python3-cryptography qrencode \
-         python3-gi gir1.2-gtk-4.0 gir1.2-adw-1; do
+         python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-graphene-1.0 \
+         gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gtk4; do
     dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "ok installed" || faltan+=("$p")
 done
 if ((${#faltan[@]})); then
