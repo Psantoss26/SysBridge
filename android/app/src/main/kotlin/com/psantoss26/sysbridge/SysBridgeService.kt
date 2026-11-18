@@ -28,6 +28,11 @@ class SysBridgeService : Service() {
         override fun onReceive(context: Context, intent: Intent) = Link.sendPhoneState()
     }
 
+    /** Al desbloquear el móvil, con el PC en reposo, se prueba una vez (por si lo han encendido). */
+    private val unlocked = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = Link.nudge()
+    }
+
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) = Link.kick()
         override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) = Link.sendPhoneState()
@@ -47,6 +52,7 @@ class SysBridgeService : Service() {
         registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
             addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
         })
+        registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT))
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         registered = true
         watcher = Link.scope.launch {
@@ -66,6 +72,7 @@ class SysBridgeService : Service() {
         watcher?.cancel()
         if (registered) {
             unregisterReceiver(battery)
+            unregisterReceiver(unlocked)
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
         }
         Link.stop()
@@ -80,6 +87,8 @@ class SysBridgeService : Service() {
             is LinkState.Connected -> getString(R.string.svc_connected, name) to getString(R.string.svc_via, st.host)
             is LinkState.Connecting ->
                 getString(if (st.reconnecting) R.string.svc_reconnecting else R.string.svc_searching, name) to (st.error ?: getString(R.string.svc_retrying))
+            is LinkState.Offline ->
+                getString(if (st.shutdown) R.string.svc_pc_off else R.string.svc_pc_away, name) to getString(R.string.svc_waiting)
             else -> "SysBridge" to getString(R.string.state_paused)
         }
         return Notification.Builder(this, SysBridgeApp.CH_LINK)

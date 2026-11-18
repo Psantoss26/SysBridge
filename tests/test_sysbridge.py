@@ -564,6 +564,21 @@ class SysBridgeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(alert["threshold"], 100)
         ext.close()
 
+    async def test_bye_on_close(self):
+        phone = await self.paired_phone()
+        await self.daemon.close("poweroff")
+        self.assertEqual((await phone.wait_event("bye"))["reason"], "poweroff")
+        await phone.wait_event("_closed")
+
+    def test_shutdown_reason(self):
+        jobs = lambda *units: "".join(f"{i} {u} start waiting\n" for i, u in enumerate(units))  # noqa: E731
+        self.assertEqual(Daemon.shutdown_reason(jobs("sysbridged.service", "poweroff.target")), "poweroff")
+        self.assertEqual(Daemon.shutdown_reason(jobs("halt.target")), "poweroff")
+        self.assertEqual(Daemon.shutdown_reason(jobs("reboot.target", "final.target")), "reboot")
+        self.assertEqual(Daemon.shutdown_reason(jobs("sysbridged.service")), "stop")
+        self.assertEqual(Daemon.shutdown_reason("12 poweroff.target stop waiting\n"), "stop")
+        self.assertEqual(Daemon.shutdown_reason(""), "stop")
+
     async def test_unpair(self):
         phone = await self.paired_phone()
         agent = await Agent.open(self.runtime)

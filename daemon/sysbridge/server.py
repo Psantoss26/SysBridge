@@ -11,6 +11,7 @@ import os
 import pwd
 import socket
 import ssl
+import subprocess
 from pathlib import Path
 
 from . import DEFAULT_PORT, PROTOCOL_VERSION, __version__, crypto
@@ -181,9 +182,12 @@ class Daemon:
         except Exception:  # noqa: BLE001
             log.exception("error en stream.sock")
 
-    async def close(self) -> None:
+    async def close(self, reason: str = "stop") -> None:
+        """Para el servicio. Antes se despide de los móviles con [reason] (`poweroff`, `reboot` o
+        `stop`): con el PC apagado, la app deja de buscarlo seguido."""
         for s in self._servers:
             s.close()
+        await self._say_bye(reason)
         tasks = list(self._files_tasks)
         for task in tasks:
             task.cancel()
@@ -197,6 +201,33 @@ class Daemon:
             sess.conn.close()
         for a in list(self.agents):
             a.conn.close()
+
+    async def _say_bye(self, reason: str) -> None:
+        conns = [s.conn for s in self.sessions.values() if not s.conn.closed]
+        if not conns:
+            return
+        tasks = [asyncio.ensure_future(c.send({"type": "bye", "reason": reason})) for c in conns]
+        _, pending = await asyncio.wait(tasks, timeout=2)
+        for t in pending:
+            t.cancel()
+
+    @staticmethod
+    def shutdown_reason(jobs: str | None = None) -> str:
+        """Por qué se para el servicio, según los trabajos pendientes de systemd: `poweroff`
+        (apagar, también suspender a disco), `reboot` o `stop` (parada o reinicio del servicio)."""
+        if jobs is None:
+            try:
+                jobs = subprocess.run(["systemctl", "list-jobs", "--no-legend", "--plain"],
+                                      capture_output=True, text=True, timeout=2).stdout
+            except (OSError, subprocess.SubprocessError):
+                return "stop"
+        units = {parts[1] for parts in map(str.split, jobs.splitlines())
+                 if len(parts) >= 3 and parts[2] == "start"}
+        if units & {"poweroff.target", "halt.target", "hibernate.target"}:
+            return "poweroff"
+        if units & {"reboot.target", "kexec.target", "soft-reboot.target"}:
+            return "reboot"
+        return "stop"
 
     # --- avisos a las funciones -----------------------------------------------------
 

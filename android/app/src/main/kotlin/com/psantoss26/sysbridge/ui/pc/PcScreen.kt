@@ -77,6 +77,13 @@ fun PcScreen(state: LinkState, metrics: JsonObject?, onReviewPermissions: () -> 
                 else HintCard(stringResource(R.string.hint_not_found_title),
                     stringResource(R.string.hint_not_found_text, state.error), Icons.Rounded.CloudOff)
             }
+            // En reposo no se busca seguido: si lo acabas de encender, se busca a petición.
+            if (state is LinkState.Offline) item {
+                HintCard(stringResource(if (state.shutdown) R.string.hint_pc_off_title else R.string.hint_pc_away_title),
+                    stringResource(R.string.hint_idle_text), Icons.Rounded.CloudOff) {
+                    TextButton(onClick = { Link.retryNow() }) { Text(stringResource(R.string.search_now)) }
+                }
+            }
             if (missing > 0) item {
                 HintCard(stringResource(R.string.hint_permissions_title), stringResource(R.string.hint_permissions_text),
                     Icons.Rounded.WarningAmber) {

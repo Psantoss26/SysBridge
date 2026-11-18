@@ -3,6 +3,13 @@
 Versions follow the app, the extension and the daemon together. The protocol has its own number
 (sent as `protocol` in `welcome`), which only goes up for incompatible changes.
 
+## Unreleased
+
+- The phone no longer searches for a PC that is off. The daemon says `bye` when it stops, with the
+  reason (`poweroff`, `reboot`, `stop`); after `poweroff`, or 5 min without finding the PC, the app
+  goes idle ("PC apagado"): one try every 15 min, and when the network changes, the app opens, the
+  phone is unlocked or Wake-on-LAN is sent. The PC screen has a "Buscar ahora" button meanwhile.
+
 ## 0.9.0 — 2026-11-17 (protocol 2)
 
 First version with the whole roadmap built. The PC side is tested end to end (91 tests, a nested

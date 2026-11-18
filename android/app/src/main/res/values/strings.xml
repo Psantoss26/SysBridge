@@ -17,11 +17,17 @@
     <string name="state_reconnecting">Reconectando…</string>
     <string name="state_searching">Buscando el PC…</string>
     <string name="state_paused">En pausa</string>
+    <string name="state_pc_off">PC apagado</string>
+    <string name="state_pc_away">PC no disponible</string>
     <string name="pc_default_name">PC</string>
     <string name="hint_reconnecting_title">Reconectando con el PC</string>
     <string name="hint_reconnecting_text">Se ha cortado la conexión (%1$s). Se reintenta sola.</string>
     <string name="hint_not_found_title">No se encuentra el PC</string>
     <string name="hint_not_found_text">%1$s. Comprueba que está encendido y en la misma red (o en Tailscale).</string>
+    <string name="hint_pc_off_title">El PC está apagado</string>
+    <string name="hint_pc_away_title">El PC no aparece</string>
+    <string name="hint_idle_text">Para no gastar batería se deja de buscar seguido: se conectará al volver la red, al abrir la app o al desbloquear el móvil. Si lo acabas de encender, búscalo ahora.</string>
+    <string name="search_now">Buscar ahora</string>
     <string name="hint_permissions_title">Faltan permisos</string>
     <string name="hint_permissions_text">Sin ellos, la conexión o los avisos pueden fallar.</string>
     <string name="hint_permissions_action">Revisar</string>
@@ -334,6 +340,9 @@
     <string name="svc_reconnecting">Reconectando con %1$s…</string>
     <string name="svc_searching">Buscando %1$s…</string>
     <string name="svc_retrying">Reintentando</string>
+    <string name="svc_pc_off">%1$s está apagado</string>
+    <string name="svc_pc_away">%1$s no aparece</string>
+    <string name="svc_waiting">Se conectará cuando vuelva a estar disponible</string>
     <string name="share_opened">Abierto en el PC</string>
     <string name="copy">Copiar</string>
     <string name="link_from">Enlace de %1$s</string>

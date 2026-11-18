@@ -51,7 +51,7 @@ def main() -> None:
             loop.add_signal_handler(sig, lambda: stop.done() or stop.set_result(None))
         await daemon.start()
         await stop
-        await daemon.close()
+        await daemon.close(await asyncio.to_thread(Daemon.shutdown_reason))
 
     asyncio.run(run())
 

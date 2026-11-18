@@ -19,6 +19,7 @@ fun LinkTitle(state: LinkState) {
             when (state) {
                 is LinkState.Connected -> stringResource(R.string.state_connected, state.host)
                 is LinkState.Connecting -> stringResource(if (state.reconnecting) R.string.state_reconnecting else R.string.state_searching)
+                is LinkState.Offline -> stringResource(if (state.shutdown) R.string.state_pc_off else R.string.state_pc_away)
                 else -> stringResource(R.string.state_paused)
             },
             style = MaterialTheme.typography.bodySmall,

@@ -112,6 +112,7 @@ fun SettingsScreen(state: LinkState, onAddPc: () -> Unit = {}) {
                     InfoRow(stringResource(R.string.pc_status), when (state) {
                         is LinkState.Connected -> stringResource(R.string.connected)
                         is LinkState.Connecting -> stringResource(if (state.reconnecting) R.string.state_reconnecting else R.string.state_searching)
+                        is LinkState.Offline -> stringResource(if (state.shutdown) R.string.state_pc_off else R.string.state_pc_away)
                         else -> stringResource(R.string.state_paused)
                     })
                     Spacer(Modifier.height(8.dp))

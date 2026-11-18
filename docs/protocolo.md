@@ -144,6 +144,7 @@ PC → phone
 | `unlock_request` | `id`, `nonce`, `user`, `service`, `host`, `expires_in` |
 | `unlock_cancel` | `id` |
 | `unpaired` | | the PC forgot this phone |
+| `bye` | `reason: "poweroff"\|"reboot"\|"stop"` | the daemon is stopping and will close the connection: `poweroff` when the system is shutting down (or hibernating), `reboot` when it is rebooting, `stop` otherwise (the service is stopped or restarted). After `poweroff` the app stops searching constantly and only retries now and then (every 15 min, when the network changes, the app opens or the phone is unlocked); after `reboot` or `stop` it searches as usual, and gives up the same way after 5 min without finding the PC. Older apps ignore it |
 | `notification_action` | `key`, `action` (the `index`), `reply?` | run that action of the notification; `reply` (≤ 4000 chars) only for actions with `reply: true` |
 | `notification_dismiss` | `key` | the user closed it on the PC: cancel it on the phone |
 | `media_state` | `players: [{id, name}]`, `active: {player, title, artist, album, art?, length, position, playing, can_seek, can_next, can_prev} \| null` | to phones subscribed to `media` with the `media` permission; `art` is a JPEG in base64 (≤ 128 KiB of text); times in µs |

@@ -46,6 +46,11 @@ sealed interface LinkState {
     data object Stopped : LinkState
     /** [reconnecting]: ya hubo conexión y se ha cortado (no es el primer intento). */
     data class Connecting(val error: String?, val reconnecting: Boolean = false) : LinkState
+    /**
+     * Reposo: el PC está apagado ([shutdown], porque avisó al apagarse) o lleva un rato sin
+     * aparecer. Se prueba de vez en cuando y al volver la red, abrir la app o desbloquear el móvil.
+     */
+    data class Offline(val shutdown: Boolean) : LinkState
     data class Connected(
         val host: String,
         val info: JsonObject,
@@ -60,7 +65,8 @@ sealed interface LinkState {
 }
 
 /**
- * La conexión con el PC emparejado: reconecta sola con espera creciente (y al cambiar de red),
+ * La conexión con el PC emparejado: reconecta sola con espera creciente (y al cambiar de red) y,
+ * si el PC se apaga o no aparece en un rato, pasa a reposo ([RetryPolicy]);
  * reparte los mensajes y atiende las órdenes de la interfaz, los iconos rápidos y «Compartir».
  * La mantiene viva [SysBridgeService].
  */
@@ -94,6 +100,14 @@ object Link {
     private var session: Session? = null
     private var loop: Job? = null
     private val kick = Channel<Unit>(Channel.CONFLATED)
+    /** Pide salir del reposo y buscar seguido otra vez (lo consume el bucle de conexión). */
+    @Volatile
+    private var wakeUp = false
+    /** El motivo del último `bye` del PC (lo consume el bucle de conexión). */
+    @Volatile
+    private var byeReason: String? = null
+    @Volatile
+    private var lastAttempt = 0L
     private val watchers = AtomicInteger()
     @Volatile
     private var sentState: PhoneState? = null
@@ -148,20 +162,36 @@ object Link {
         if (paired) _state.value = LinkState.Stopped
     }
 
-    /** Reintenta ya (ha vuelto la red, se ha abierto la app…). */
+    /** Prueba una vez ya (ha vuelto la red, se ha abierto la app…); en reposo, sigue en reposo si falla. */
     fun kick() {
         kick.trySend(Unit)
     }
 
+    /** Sale del reposo y busca seguido otra vez (p. ej. tras encender el PC por la red). */
+    fun retryNow() {
+        wakeUp = true
+        kick()
+    }
+
+    /** Se ha desbloqueado el móvil: en reposo, un intento si hace rato del último. */
+    fun nudge() {
+        if (_state.value is LinkState.Offline && android.os.SystemClock.elapsedRealtime() - lastAttempt >= NUDGE_GAP_MS) kick()
+    }
+
+    private const val NUDGE_GAP_MS = 2 * 60_000L
+
     private suspend fun connectLoop() {
-        var backoff = 1_000L
+        val retry = com.psantoss26.sysbridge.core.RetryPolicy()
         var failures = 0
         var everConnected = false
+        wakeUp = false
         while (currentCoroutineContext().isActive) {
             val server = prefs.server ?: break
-            if (_state.value !is LinkState.Connecting) _state.value = LinkState.Connecting(null, everConnected)
+            if (!retry.idle && _state.value !is LinkState.Connecting) _state.value = LinkState.Connecting(null, everConnected)
             var error: String? = null
             var mine: Session? = null
+            byeReason = null
+            lastAttempt = android.os.SystemClock.elapsedRealtime()
             try {
                 val found = if (failures > 0) Discovery.find(ctx, server.serverId) else emptyList()
                 if (found.isNotEmpty() && !server.hosts.containsAll(found))
@@ -171,7 +201,8 @@ object Link {
                 mine = s
                 session = s
                 failures = 0
-                backoff = 1_000L
+                retry.connected()
+                wakeUp = false
                 everConnected = true
                 prefs.lastHost = s.host
                 _state.value = LinkState.Connected(s.host, s.serverInfo, s.unlockEnabled, s.capabilities, s.permissions)
@@ -203,10 +234,15 @@ object Link {
             }
             if (!paired) break
             failures++
-            Log.i(TAG, "desconectado: $error")
-            _state.value = LinkState.Connecting(error, everConnected)
-            withTimeoutOrNull(backoff) { kick.receive() }
-            backoff = (backoff * 2).coerceAtMost(60_000L)
+            val bye = byeReason
+            val wait = retry.failed(android.os.SystemClock.elapsedRealtime(), bye)
+            Log.i(TAG, "desconectado: ${bye?.let { "el PC se despide ($it)" } ?: error}; siguiente intento en ${wait / 1000} s")
+            _state.value = if (retry.idle) LinkState.Offline(retry.shutdown) else LinkState.Connecting(error, everConnected)
+            withTimeoutOrNull(wait) { kick.receive() }
+            if (wakeUp) {
+                wakeUp = false
+                retry.wake(android.os.SystemClock.elapsedRealtime())
+            }
         }
         if (!paired) _state.value = LinkState.Unpaired
     }
@@ -224,6 +260,8 @@ object Link {
                 if (st is LinkState.Connected) st.copy(permissions = Session.parsePermissions(msg.obj("permissions"))) else st
             }
             "unpaired" -> forgetLocal()
+            // El PC se apaga, se reinicia o para el servicio; cerrará él la conexión.
+            "bye" -> byeReason = msg.str("reason") ?: "stop"
             "unlock_request" -> Unlock.onRequest(ctx, msg)
             "stream_request" -> com.psantoss26.sysbridge.mirror.Mirror.onRequest(ctx, msg)
             "dnd" -> msg.bool("on")?.let { on -> applyDnd(on) }
@@ -410,7 +448,9 @@ object Link {
     /** Enciende el PC por la red con las interfaces que dio en el último welcome. */
     suspend fun wakePc(): Boolean = withContext(Dispatchers.IO) {
         val targets = prefs.wol
-        targets.isNotEmpty() && runCatching { com.psantoss26.sysbridge.core.WakeOnLan.wake(targets) > 0 }.getOrDefault(false)
+        val sent = targets.isNotEmpty() && runCatching { com.psantoss26.sysbridge.core.WakeOnLan.wake(targets) > 0 }.getOrDefault(false)
+        if (sent) retryNow() // el PC tarda en arrancar: se busca seguido un rato
+        sent
     }
 
     /** Cambia de PC: se desconecta del actual y se conecta al elegido. */

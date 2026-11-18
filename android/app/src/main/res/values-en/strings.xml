@@ -14,11 +14,17 @@
     <string name="state_reconnecting">Reconnecting…</string>
     <string name="state_searching">Looking for the PC…</string>
     <string name="state_paused">Paused</string>
+    <string name="state_pc_off">PC is off</string>
+    <string name="state_pc_away">PC unavailable</string>
     <string name="pc_default_name">PC</string>
     <string name="hint_reconnecting_title">Reconnecting to the PC</string>
     <string name="hint_reconnecting_text">The connection dropped (%1$s). Retrying on its own.</string>
     <string name="hint_not_found_title">Can\'t find the PC</string>
     <string name="hint_not_found_text">%1$s. Check that it is on and on the same network (or on Tailscale).</string>
+    <string name="hint_pc_off_title">The PC is off</string>
+    <string name="hint_pc_away_title">The PC is not showing up</string>
+    <string name="hint_idle_text">To save battery the app stops searching constantly: it will connect when the network comes back, when you open the app or when you unlock the phone. If you just turned it on, search now.</string>
+    <string name="search_now">Search now</string>
     <string name="hint_permissions_title">Permissions missing</string>
     <string name="hint_permissions_text">Without them, the connection or the notices may fail.</string>
     <string name="hint_permissions_action">Review</string>
@@ -320,6 +326,9 @@
     <string name="svc_reconnecting">Reconnecting to %1$s…</string>
     <string name="svc_searching">Looking for %1$s…</string>
     <string name="svc_retrying">Retrying</string>
+    <string name="svc_pc_off">%1$s is off</string>
+    <string name="svc_pc_away">%1$s is not showing up</string>
+    <string name="svc_waiting">It will connect when it is available again</string>
     <string name="share_opened">Opened on the PC</string>
     <string name="copy">Copy</string>
     <string name="link_from">Link from %1$s</string>

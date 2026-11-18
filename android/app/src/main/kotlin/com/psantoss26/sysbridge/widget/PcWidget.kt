@@ -54,6 +54,7 @@ class PcWidget : GlanceAppWidget() {
         val status = when (state) {
             is LinkState.Connected -> ctx.getString(R.string.connected)
             is LinkState.Connecting -> ctx.getString(if (state.reconnecting) R.string.state_reconnecting else R.string.state_searching)
+            is LinkState.Offline -> ctx.getString(if (state.shutdown) R.string.state_pc_off else R.string.state_pc_away)
             LinkState.Unpaired -> ctx.getString(R.string.err_unpaired)
             else -> ctx.getString(R.string.state_paused)
         }
