@@ -81,7 +81,8 @@ class FileTransferTest {
 
     @Test
     fun uploadKeepsWaitingWhileThePcReads() {
-        val timeout = 300
+        // Holgado: entre dos esperas del lector el PC lee 1/3 del tiempo, y en CI la JVM aún está fría.
+        val timeout = 1000
         val size = 24L shl 20
         // Lee a tirones (pausas más cortas que el tiempo de espera, pero que suman varios) y contesta.
         serve { s ->

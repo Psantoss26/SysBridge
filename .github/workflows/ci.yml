@@ -59,6 +59,10 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - name: Dependencias del daemon (los tests de integración del núcleo lo arrancan)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-psutil python3-cryptography qrencode
       - name: Compilar y probar
         run: ./gradlew --no-daemon :core:test :app:assembleDebug :app:lintDebug :app:testDebugUnitTest :app:recordRoborazziDebug
       - uses: actions/upload-artifact@v4
