@@ -362,4 +362,4 @@ The Jarvis integration (metrics and approvals for the Jarvis agent) is still a l
 
 ## License
 
-MIT
+[MIT](LICENSE)

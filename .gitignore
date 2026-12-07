@@ -24,3 +24,7 @@ android/.idea/
 extension/*/schemas/gschemas.compiled
 android/keystore.properties
 dist/
+.env
+.env.*
+local.properties
+keystore.properties
